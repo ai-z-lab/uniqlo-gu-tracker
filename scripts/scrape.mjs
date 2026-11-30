@@ -31,6 +31,7 @@ import path from 'node:path';
 import { catalogSourcesFrom, regularPriceRows } from './regular-prices.mjs';
 import { lineTagsFrom, productLineRows } from './product-lines.mjs';
 import { productFlagRows, STORE_FLAGS } from './product-flags.mjs';
+import { categorizeProduct } from './categorize.mjs';
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -79,53 +80,6 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Best-effort category classification from the product name alone (there is
-// no dedicated category field available from discovery or the product page
-// extraction). Ordered lists, first matching keyword wins; unmatched
-// products fall back to a catch-all bucket. This is inherently approximate —
-// see README for how to adjust it.
-// 'ワンピース' is checked first in both brands' rule lists on purpose: real
-// product names commonly prefix it with another garment word to describe the
-// fabric/silhouette (e.g. "リブニットワンピース", "コットンシャツワンピース"),
-// which would otherwise get caught by that other word's category (トップス,
-// シャツ) before ever reaching a ワンピース rule later in the list.
-const CATEGORY_KEYWORDS = {
-  uniqlo: [
-    ['ワンピース', ['ワンピース', 'オールインワン', 'サロペット', 'ジャンプスーツ']],
-    ['インナー・ルームウェア', ['インナー', 'ルームウェア', 'パジャマ', '肌着', 'スリープ', 'ブラトップ', 'ワイヤレスブラ', 'ブラジャー', 'スポーツブラ', 'ブラキャミ', 'ショーツ', 'エアリズム', 'キャミソール', 'タンクトップ', 'ステテコ', 'リラコ', 'タイツ', 'レギンス', 'ラウンジ']],
-    ['アウター', ['ジャケット', 'コート', 'ブルゾン', 'ダウン', 'アウター', 'マウンテンパーカ', 'ベスト', 'フリース', 'カバーオール']],
-    ['ビジネス', ['スーツ', 'セットアップ', 'スラックス', 'ビジネス', 'ネクタイ']],
-    // 'Tシャツ'/'ポロシャツ' は 'シャツ' を含むので、先に拾わないと
-    // 「ワッフルヘンリーネックTシャツ」のようなTシャツがすべてシャツに入る。
-    ['トップス', ['Tシャツ', 'ポロシャツ']],
-    ['シャツ', ['シャツ', 'ブラウス']],
-    ['パンツ', ['パンツ', 'デニム', 'ジーンズ', 'スカート', 'ショートパンツ', 'ジョガー', 'キュロット', 'チノ', 'スラックス', 'ジョーツ']],
-    ['トップス', ['Tシャツ', 'カットソー', 'ニット', 'セーター', 'スウェット', 'パーカ', 'カーディガン', 'ポロシャツ', 'トップス', 'プルオーバー', 'ノースリーブ']],
-  ],
-  gu: [
-    ['ワンピース', ['ワンピース', 'オールインワン', 'サロペット', 'ジャンプスーツ']],
-    ['アウター・パンツ', ['ジャケット', 'コート', 'ブルゾン', 'ダウン', 'アウター', 'パンツ', 'デニム', 'ジーンズ', 'スカート', 'ショートパンツ', 'ショーツ', 'ベスト', 'フリース', 'キュロット', 'スラックス', 'ジョーツ', 'チノ']],
-    ['トップス', ['Tシャツ', 'カットソー', 'ニット', 'セーター', 'スウェット', 'シャツ', 'ブラウス', 'パーカ', 'カーディガン', 'トップス', 'プルオーバー', 'タンクトップ', 'キャミソール', 'ノースリーブ', 'チュニック', 'ラウンジ']],
-  ],
-};
-const FALLBACK_CATEGORY = { uniqlo: 'その他', gu: 'グッズ・その他' };
-
-// 「シアーチェックT(長袖)」「ワッフルT」「UT」のように、Tシャツを「T」とだけ
-// 書く商品名がある。語末か、括弧・スラッシュ・空白の直前の T をTシャツとみなす。
-const T_SHIRT_SUFFIX = /T(?=$|[(/\s])/;
-
-function categorizeProduct(brand, rawName) {
-  const fallback = FALLBACK_CATEGORY[brand] || 'その他';
-  if (!rawName) return fallback;
-  // 全角英数・全角括弧を半角に揃えてから判定する(「Ｔシャツ」「（長袖）」対策)。
-  const name = rawName.normalize('NFKC');
-  const rules = CATEGORY_KEYWORDS[brand] || [];
-  for (const [category, keywords] of rules) {
-    if (keywords.some((keyword) => name.includes(keyword))) return category;
-  }
-  if (T_SHIRT_SUFFIX.test(name)) return 'トップス';
-  return fallback;
-}
 
 // event_type priority: a product this tracker has never seen before, or one
 // whose price just went up, is more notable than the default "why is this on
