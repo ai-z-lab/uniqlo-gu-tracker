@@ -727,11 +727,27 @@ function buildIndex(rows) {
 }
 
 // 公式サイトの表示分類に合わせる商品(巡回データの分類と食い違うもの)。
-// パフテックパーカ(メンズE486172/ウィメンズE469871)は、巡回データではトップス、公式サイトではアウター。
-const CATEGORY_OVERRIDES = { uniqlo: { "パフテックパーカ": "アウター" } };
+// 巡回データの category は商品名のキーワードで決めており(scripts/categorize.mjs)、
+// 取り込んだ時点の分類が後から直らない。そのため、食い違いが確認できたものは
+// ここで画面表示だけ公式に合わせる。確認した日と根拠は shared/notes.md。
+// - パフテックパーカ(メンズE486172/ウィメンズE469871)：巡回データ=トップス、公式=アウター(2026-11-27)
+// - 「ボタンダウン」のシャツ(18コード)：巡回データ=アウター、公式=シャツ・ポロシャツ(2026-12-01)
+// - フリースジョガーパンツ(E491268/E492008)：巡回データ=アウター、公式=パンツ・ズボン(2026-12-01)
+// - GU フェイクレザーバルーンヘムパーカ(E360875)、ウォームパデッドパーカ(E357378)：巡回データ=トップス、公式=アウター(2026-12-01)
+const CATEGORY_OVERRIDES = {
+  uniqlo: { "パフテックパーカ": "アウター", "フリースジョガーパンツ": "パンツ" },
+  gu: { "フェイクレザーバルーンヘムパーカ": "アウター・パンツ", "ウォームパデッドパーカ(2025年度冬商品)": "アウター・パンツ" },
+};
 function categoryOverrideOf(brand, name) {
-  const key = String(name ?? "").normalize("NFKC").split(/\s[–-]\s|\//)[0].replace(/\s+/g, "");
-  return CATEGORY_OVERRIDES[brand]?.[key] ?? "";
+  const norm = String(name ?? "").normalize("NFKC");
+  const key = norm.split(/\s[–-]\s|\//)[0].replace(/\s+/g, "");
+  const exact = CATEGORY_OVERRIDES[brand]?.[key];
+  if (exact) return exact;
+  // ボタンダウンのシャツ。シャツジャケット(ボタンダウンを含まない)は対象外。
+  // 丈違い・括弧付きの派生名(「フリースジョガーパンツ(丈長め)」)も同じ商品系統。
+  if (brand === "uniqlo" && /^フリースジョガーパンツ/.test(key)) return "パンツ";
+  if (brand === "uniqlo" && /ボタンダウン/.test(norm) && /シャツ/.test(norm) && !/ジャケット/.test(norm)) return "シャツ";
+  return "";
 }
 function categoryOrderFor(brand, categories) {
   const known = CATEGORY_ORDER[brand] || [];
