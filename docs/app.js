@@ -811,6 +811,24 @@ function originalPriceOf(latest) {
   return regular != null && regular > latest.price ? regular : null;
 }
 
+// 公式の画像ホスト(uniqlo.com / gu-global.com)の https のURLだけを使う。
+function isOfficialImageUrl(url) {
+  if (typeof url !== "string") return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && /(^|\.)(uniqlo\.com|gu-global\.com)$/i.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+function photoUrlOf(latest, history) {
+  if (isOfficialImageUrl(latest?.image_url)) return latest.image_url;
+  for (let i = (history?.length ?? 0) - 1; i >= 0; i--) {
+    if (isOfficialImageUrl(history[i]?.image_url)) return history[i].image_url;
+  }
+  return null;
+}
+
 function renderCard(product) {
   const { latest, history, offerOver, unconfirmed } = product;
   const previous = history.length > 1 ? history[history.length - 2] : null;
@@ -826,6 +844,20 @@ function renderCard(product) {
   card.href = latest.url;
   card.target = "_blank";
   card.rel = "noopener noreferrer";
+
+  // 商品写真(公式の一覧の代表色)。今日の行に無ければ、履歴の新しい順に探す。
+  const photoUrl = photoUrlOf(latest, history);
+  if (photoUrl) {
+    const photo = document.createElement("img");
+    photo.className = "card-photo";
+    photo.src = photoUrl;
+    photo.alt = "";
+    photo.loading = "lazy";
+    photo.decoding = "async";
+    photo.referrerPolicy = "no-referrer";
+    photo.addEventListener("error", () => photo.remove());
+    card.appendChild(photo);
+  }
 
   const topRow = document.createElement("div");
   topRow.className = "top-row";
@@ -2692,7 +2724,9 @@ const PRICE_EVENT_COLUMNS =
 // 対象範囲の列(migration 0012)。DBにまだ無い間は、これを付けた問い合わせが失敗する。
 // その場合は範囲なしで読み直す(範囲が出ないだけで、価格の表示は止めない)。
 const SCOPE_COLUMNS = ", scope_kind, scope_detail";
-let priceEventColumns = PRICE_EVENT_COLUMNS + SCOPE_COLUMNS;
+// 商品写真の列(migration 0013)。考え方は範囲の列と同じで、無ければ写真なしで読む。
+const IMAGE_COLUMNS = ", image_url";
+let priceEventColumns = PRICE_EVENT_COLUMNS + SCOPE_COLUMNS + IMAGE_COLUMNS;
 
 // PostgREST は1リクエストで返す行数に上限を持っていて、超えた分は
 // エラーにならず黙って切り捨てられる。このプロジェクトの上限は1,000行。
@@ -2726,13 +2760,21 @@ async function fetchPriceEvents() {
   // 1ページずつ順に取ると行数が増えたとき(キッズ追加後は35日で4万行超)に遅いので、
   // 数ページずつ並行で取る。どこかで1ページ分に満たなければ、そこが最後。
   const PARALLEL = 6;
-  if (priceEventColumns.includes("scope_kind")) {
+  // まだDBに無い列(範囲・写真)を外して読み直す。どちらが欠けていても価格は出す。
+  for (let attempt = 0; attempt < 2; attempt++) {
     const probe = await fetchPage(0);
-    if (probe.error && /scope_/.test(`${probe.error.message ?? ""}`)) {
+    const message = `${probe.error?.message ?? ""}`;
+    if (probe.error && /image_url/.test(message) && priceEventColumns.includes(IMAGE_COLUMNS)) {
+      console.warn("image_url 列がまだDBに無いため、写真なしで読み込みます");
+      priceEventColumns = priceEventColumns.replace(IMAGE_COLUMNS, "");
+    } else if (probe.error && /scope_/.test(message) && priceEventColumns.includes(SCOPE_COLUMNS)) {
       console.warn("scope_kind 列がまだDBに無いため、対象範囲なしで読み込みます");
-      priceEventColumns = PRICE_EVENT_COLUMNS;
+      priceEventColumns = priceEventColumns.replace(SCOPE_COLUMNS, "");
+    } else {
+      break;
     }
   }
+
   for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE * PARALLEL) {
     const starts = [];
     for (let i = 0; i < PARALLEL && from + i * PAGE_SIZE < MAX_ROWS; i++) starts.push(from + i * PAGE_SIZE);
