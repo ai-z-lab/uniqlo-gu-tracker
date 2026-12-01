@@ -47,7 +47,8 @@ test('パンくず: 実データの例(UNIQLO)', () => {
   const c = (...a) => categoryFromBreadcrumbs('uniqlo', crumbs(...a));
   assert.equal(c('newborn2', 'bodysuits', 'short sleeve'), 'インナー・ルームウェア'); // ボディスーツ
   assert.equal(c('newborn2', 'one piece outfit', 'longsleeves'), 'ワンピース'); // カバーオール
-  assert.equal(c('newborn2', 'childbirth', 'cotton bodysuits'), 'その他');
+  assert.equal(c('newborn2', 'childbirth', 'cotton bodysuits'), 'インナー・ルームウェア'); // 出産準備のボディスーツ
+  assert.equal(c('newborn2', 'childbirth', 'one piece outfit'), 'ワンピース');
   assert.equal(c('shirts and polo shirts', 'casual shirts', 'efc bloadcloth'), 'シャツ'); // ボタンダウン
   assert.equal(c('shirts and polo shirts', 'polo shirts', 'short sleeve'), 'トップス');
   assert.equal(c('shirts and polo shirts', 'dress shirts', 'regular'), 'シャツ'); // dress でワンピースにしない
