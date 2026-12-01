@@ -857,6 +857,15 @@ function renderCard(product) {
     topRow.appendChild(storeBadge);
   }
 
+  const scopeInfo = scopeInfoOf(latest);
+  if (scopeInfo) {
+    const scopeBadge = document.createElement("span");
+    scopeBadge.className = "scope-badge";
+    scopeBadge.textContent = scopeInfo.text;
+    if (scopeInfo.title) scopeBadge.title = scopeInfo.title;
+    topRow.appendChild(scopeBadge);
+  }
+
   const isMarkdownFamily = MARKDOWN_EVENT_TYPES.has(latest.event_type);
   const isLimitedFamily = LIMITED_EVENT_TYPES.has(latest.event_type);
   const stagePoints = isMarkdownFamily ? markdownStagePoints(history) : [];
@@ -1157,6 +1166,8 @@ function renderTableRow(product) {
   };
   if (offerOver) addNote("終了", "over");
   else if (unconfirmed) addNote(`未確認(最終確認 ${stageDateFormatter.format(new Date(latest.scraped_at))})`, "stale");
+  const tableScope = scopeInfoOf(latest);
+  if (tableScope) addNote(tableScope.text, "scope");
   if (latest.price_type === "member") addNote("アプリ会員価格", "member");
   if (latest.price_type === "remarkdown") addNote("再値下げ", "remarkdown");
   const endDateText = formatLimitedPriceEndDate(latest.limited_price_end_date);
@@ -2650,8 +2661,38 @@ viewTabsEl.addEventListener("click", (e) => {
   renderContent();
 });
 
+// 値下げ・期間限定の対象範囲(全色全サイズでないときだけ表示)。
+// scripts/product-scope.mjs の describeScope と同じ文面にしてある。
+const SCOPE_LABELS = {
+  color: "一部の色のみ",
+  size: "一部のサイズのみ",
+  color_size: "一部の色・サイズのみ",
+};
+function scopeInfoOf(row) {
+  const kind = row?.scope_kind;
+  const label = SCOPE_LABELS[kind];
+  if (!label) return null;
+  const detail = row.scope_detail ?? null;
+  const parts = [];
+  const titleLines = [];
+  if (detail?.colors?.length && (kind === "color" || kind === "color_size")) {
+    parts.push(`${detail.colors.length}/${detail.total_colors}色`);
+    titleLines.push("対象の色: " + detail.colors.map((c) => (c.name ? `${c.name}(${c.code})` : c.code)).join("、"));
+  }
+  if (detail?.sizes?.length && (kind === "size" || kind === "color_size")) {
+    const names = detail.sizes.map((x) => x.name ?? x.code);
+    parts.push(kind === "size" ? names.join("・") : `${detail.sizes.length}/${detail.total_sizes}サイズ`);
+    titleLines.push("対象のサイズ: " + names.join("・"));
+  }
+  return { text: parts.length ? `${label}(${parts.join("、")})` : label, title: titleLines.join("\n") };
+}
+
 const PRICE_EVENT_COLUMNS =
   "product_id, product_name, brand, gender, category, event_type, url, price, list_price, currency, price_type, stock_status, in_stock_size_count, scraped_at, limited_price_end_date";
+// 対象範囲の列(migration 0012)。DBにまだ無い間は、これを付けた問い合わせが失敗する。
+// その場合は範囲なしで読み直す(範囲が出ないだけで、価格の表示は止めない)。
+const SCOPE_COLUMNS = ", scope_kind, scope_detail";
+let priceEventColumns = PRICE_EVENT_COLUMNS + SCOPE_COLUMNS;
 
 // PostgREST は1リクエストで返す行数に上限を持っていて、超えた分は
 // エラーにならず黙って切り捨てられる。このプロジェクトの上限は1,000行。
@@ -2677,7 +2718,7 @@ async function fetchPriceEvents() {
   const fetchPage = (from) =>
     supabase
       .from("price_events")
-      .select(PRICE_EVENT_COLUMNS)
+      .select(priceEventColumns)
       .gte("scraped_at", since)
       .order("scraped_at", { ascending: false })
       .range(from, from + PAGE_SIZE - 1);
@@ -2685,6 +2726,13 @@ async function fetchPriceEvents() {
   // 1ページずつ順に取ると行数が増えたとき(キッズ追加後は35日で4万行超)に遅いので、
   // 数ページずつ並行で取る。どこかで1ページ分に満たなければ、そこが最後。
   const PARALLEL = 6;
+  if (priceEventColumns.includes("scope_kind")) {
+    const probe = await fetchPage(0);
+    if (probe.error && /scope_/.test(`${probe.error.message ?? ""}`)) {
+      console.warn("scope_kind 列がまだDBに無いため、対象範囲なしで読み込みます");
+      priceEventColumns = PRICE_EVENT_COLUMNS;
+    }
+  }
   for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE * PARALLEL) {
     const starts = [];
     for (let i = 0; i < PARALLEL && from + i * PAGE_SIZE < MAX_ROWS; i++) starts.push(from + i * PAGE_SIZE);
