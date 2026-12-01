@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { catalogSourcesFrom, regularPriceRows } from './regular-prices.mjs';
 import { lineTagsFrom, productLineRows, linesFromDetail, groupProductIdsByCode } from './product-lines.mjs';
+import { imageUrlOfItem } from './product-image.mjs';
 import { productFlagRows, STORE_FLAGS } from './product-flags.mjs';
 import { computeScope, hasPartialScopeFlag } from './product-scope.mjs';
 import { categorizeProduct } from './categorize.mjs';
@@ -1307,6 +1308,8 @@ async function extractViaApi(source, item, log = () => {}) {
     // 対象範囲。null は「判定できなかった」(全色全サイズとは区別する)。
     scopeKind: scope?.kind ?? null,
     scopeDetail: scope?.detail ?? null,
+    // 商品写真(一覧の代表色)。取れなければ null。
+    imageUrl: imageUrlOfItem(item),
   };
 }
 
@@ -1572,6 +1575,13 @@ function isGenderCheckViolation(error) {
 
 // migration 0012 が適用済みかどうか。未適用なら最初の書き込みで分かるので、そこで外す。
 let scopeColumnsAvailable = true;
+// migration 0013(image_url)が適用済みかどうか。考え方は scope と同じ。
+let imageColumnAvailable = true;
+function isMissingImageColumn(error) {
+  if (!error) return false;
+  const text = `${error.code ?? ''} ${error.message ?? ''}`;
+  return /image_url/.test(text) && /(PGRST204|42703|column)/.test(text);
+}
 function isMissingScopeColumn(error) {
   if (!error) return false;
   const text = `${error.code ?? ''} ${error.message ?? ''}`;
@@ -1670,6 +1680,11 @@ async function recordExtractedProduct(extracted, source, productRunState) {
     row.scope_kind = extracted.scopeKind ?? null;
     row.scope_detail = extracted.scopeDetail ?? null;
   }
+  // 写真が取れなかった日は列に触れない(前の行の写真を画面側で使い続けられるように、
+  // 同じ日の2回目の巡回で取れた写真を null で消さない)。
+  if (imageColumnAvailable && extracted.imageUrl) {
+    row.image_url = extracted.imageUrl;
+  }
 
   const writeRow = async (r) => {
     if (existingRowId) {
@@ -1680,11 +1695,22 @@ async function recordExtractedProduct(extracted, source, productRunState) {
     return { error, id: data?.id };
   };
   let written = await writeRow(row);
+  if (isMissingImageColumn(written.error)) {
+    imageColumnAvailable = false;
+    console.log('::warning title=image-column::price_events に image_url 列がまだ無い(migration 0013 未適用)。写真なしで記録を続ける');
+    delete row.image_url;
+    written = await writeRow(row);
+  }
   if (isMissingScopeColumn(written.error)) {
     scopeColumnsAvailable = false;
     console.log('::warning title=scope-columns::price_events に scope_kind / scope_detail 列がまだ無い(migration 0012 未適用)。範囲なしで記録を続ける');
     delete row.scope_kind;
     delete row.scope_detail;
+    written = await writeRow(row);
+  }
+  if (isMissingImageColumn(written.error)) {
+    imageColumnAvailable = false;
+    delete row.image_url;
     written = await writeRow(row);
   }
   if (isGenderCheckViolation(written.error) && row.gender === 'unisex') {
