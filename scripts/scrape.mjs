@@ -29,7 +29,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { catalogSourcesFrom, regularPriceRows } from './regular-prices.mjs';
-import { lineTagsFrom, productLineRows } from './product-lines.mjs';
+import { lineTagsFrom, productLineRows, linesFromDetail, groupProductIdsByCode } from './product-lines.mjs';
 import { productFlagRows, STORE_FLAGS } from './product-flags.mjs';
 import { computeScope, hasPartialScopeFlag } from './product-scope.mjs';
 import { categorizeProduct } from './categorize.mjs';
@@ -1869,6 +1869,78 @@ async function recordProductLines(sources, { dryRun = false } = {}) {
   console.log(`::notice title=product-lines::ライン ${lines}種、商品 ${written}件を確認`);
 }
 
+// 公式の「特別コレクション」タグに載っていないコラボ商品を、商品詳細から見分けて
+// product_lines に足す(product-lines.mjs の linesFromDetail)。タグは特集に並んでいる
+// 間しか付かないため、過去シーズンのコラボ(例: JW ANDERSON のジップアップブルゾン
+// E484249)が漏れていた。
+// 毎日の巡回では「今日初めて記録した商品」だけを見る(詳細の取得を増やしすぎない)。
+// 既存の商品をまとめて見るときは DEBUG_URL=lines-backfill で全件を見る。
+const LINES_BACKFILL_TOKEN = 'lines-backfill';
+
+async function fetchProductLineIds() {
+  const ids = new Set();
+  for (let from = 0; from < 100000; from += 1000) {
+    const { data, error } = await supabase
+      .from('product_lines')
+      .select('product_id')
+      .order('product_id', { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    for (const r of data) ids.add(r.product_id);
+    if (data.length < 1000) break;
+  }
+  return ids;
+}
+
+async function fetchAllEventProductIds() {
+  const ids = new Set();
+  for (let from = 0; from < 500000; from += 1000) {
+    const { data, error } = await supabase
+      .from('price_events')
+      .select('product_id')
+      .order('id', { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    for (const r of data) ids.add(r.product_id);
+    if (data.length < 1000) break;
+  }
+  return ids;
+}
+
+async function recordLinesFromDetails(productIds, { dryRun = false } = {}) {
+  const known = await fetchProductLineIds();
+  const groups = groupProductIdsByCode([...productIds].filter((id) => !known.has(id)));
+  const nowIso = new Date().toISOString();
+  let checked = 0;
+  let failed = 0;
+  const found = [];
+  for (const g of groups) {
+    const url = `${brandOrigin(g.brand)}/jp/api/commerce/v5/ja/products/${g.code}/price-groups/${g.priceGroup}/details?includeModelSize=false&httpFailure=true`;
+    try {
+      const body = await getJson(url, productPageUrl(g.brand, g.code, g.priceGroup));
+      checked += 1;
+      const lines = linesFromDetail(body?.result);
+      if (lines.length === 0) continue;
+      const rows = g.productIds.flatMap((productId) =>
+        lines.map((l) => ({ product_id: productId, brand: g.brand, line_key: l.key, line_label: l.label, recorded_at: nowIso }))
+      );
+      found.push(`${g.code} ${body?.result?.name ?? ''}: ${lines.map((l) => l.label).join(', ')}`);
+      if (!dryRun) {
+        const { error } = await supabase.from('product_lines').upsert(rows, { onConflict: 'product_id,line_key', ignoreDuplicates: true });
+        if (error) throw error;
+      }
+    } catch (err) {
+      failed += 1;
+      console.log(`[lines-detail] ${g.code}: ${err?.message ?? err}`);
+    }
+    await sleep(REQUEST_DELAY_MS);
+  }
+  console.log(`::group::lines-detail 見つかった商品 ${found.length}件`);
+  for (const line of found) console.log(`  ${line}`);
+  console.log('::endgroup::');
+  console.log(`::notice title=product-lines-detail::詳細を確認 ${checked}商品(失敗 ${failed})、タグに無いコラボ ${found.length}商品を${dryRun ? '検出(書き込みなし)' : '記録'}`);
+}
+
 // 販売場所に制限がある商品(一部店舗・オンライン限定)を product_flags に記録する。
 // 公式の商品データのフラグで絞り込んだ一覧から取る。確認できた商品の checked_at を毎回更新し、
 // 画面は古い行(フラグが外れた商品)を無視する。
@@ -3087,6 +3159,11 @@ async function probeSearchShape() {
 async function main() {
   if (DEBUG_URL) {
     const token = DEBUG_URL.trim();
+    if (token === LINES_BACKFILL_TOKEN || token === `${LINES_BACKFILL_TOKEN}-dry`) {
+      // 記録済みの全商品について、タグに載らないコラボを詳細から探して補う。
+      await recordLinesFromDetails(await fetchAllEventProductIds(), { dryRun: token.endsWith('-dry') });
+      return;
+    }
     if (token === 'lines-dry') {
       // ライン記録だけを、DBに書かずに試す(ログでライン名と件数を確認する用)。
       await recordProductLines(await loadSources(), { dryRun: true });
@@ -3168,6 +3245,14 @@ async function main() {
     await recordProductLines(sources);
   } catch (err) {
     console.log(`::warning title=product-lines::ライン記録に失敗: ${err?.message ?? err}`);
+  }
+
+  // タグに載らないコラボ商品を、今日初めて記録した商品の詳細から補う。失敗しても成功扱い。
+  try {
+    const newIds = [...productRunState].filter(([, st]) => st.isNewProduct).map(([id]) => id);
+    await recordLinesFromDetails(newIds);
+  } catch (err) {
+    console.log(`::warning title=product-lines-detail::詳細からのライン記録に失敗: ${err?.message ?? err}`);
   }
 
   // 販売場所の制限(一部店舗・オンライン限定)の記録。失敗しても巡回全体は成功扱い。
