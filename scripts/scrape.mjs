@@ -1229,14 +1229,27 @@ async function resolveScope(source, item, productId, priceGroup, body, log) {
   const groupL2s = body.result.l2s;
   if (!hasPartialScopeFlag(groupL2s, item)) return computeScope({ groupL2s, allL2s: null, item });
   const all = [...groupL2s];
+  let fetchedOthers = 0;
+  let failed = false;
   for (const group of PRICE_GROUP_CANDIDATES) {
     if (group === priceGroup) continue;
     try {
       const other = await fetchL2sBody(source.brand, productId, group);
-      if (isPriceApiBody(other)) all.push(...other.result.l2s);
-    } catch {
-      // その価格グループが無い商品もある。無いものは飛ばす。
+      if (isPriceApiBody(other)) {
+        all.push(...other.result.l2s);
+        fetchedOthers += 1;
+      }
+    } catch (err) {
+      // その価格グループが無い商品もある(404/400)。それ以外(タイムアウト・5xx・429)は
+      // 「無かった」ではなく「取れなかった」なので、全体のSKUが分からない扱いにする。
+      if (!/HTTP (400|404)\b/.test(String(err?.message ?? err))) failed = true;
     }
+  }
+  // 比べる相手が1つも取れていない、または一部が取れていないときは、全色全サイズと
+  // 誤って記録しないよう範囲を未判定(null)にする。
+  if (failed || fetchedOthers === 0) {
+    log(`    scope: ${productId} は一部対象と示されているが、他の価格グループを取り切れず範囲は未判定`);
+    return null;
   }
   const scope = computeScope({ groupL2s, allL2s: all, item });
   if (!scope) log(`    scope: ${productId} は一部対象と示されているが、全体のSKUを取れず範囲は未判定`);
