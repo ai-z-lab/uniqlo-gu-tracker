@@ -77,6 +77,11 @@ export function computeScope({ groupL2s, allL2s, item }) {
   else if (sizePartial) kind = 'size';
   else if (pairPartial) kind = 'color_size'; // 色もサイズも全種あるが、組み合わせが一部だけ
 
+  // 「一部の色のみ」は、選ばれた色が全サイズを持つときだけ言える。色ごとにサイズが
+  // 欠けているなら、組み合わせの一部なので color_size にする(サイズも同様)。
+  if (kind === 'color' && groupKeys.size < groupColors.length * allSizes.length) kind = 'color_size';
+  if (kind === 'size' && groupKeys.size < groupSizes.length * allColors.length) kind = 'color_size';
+
   if (kind === 'all') return { kind, detail: null };
 
   const colorNames = nameMap(item?.colors);

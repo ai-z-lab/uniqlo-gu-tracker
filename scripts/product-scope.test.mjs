@@ -56,3 +56,18 @@ test('一覧APIの項目側にフラグがあっても検出する', () => {
   assert.equal(hasPartialScopeFlag([], item), true);
   assert.equal(hasPartialScopeFlag([], {}), false);
 });
+
+test('色ごとに対象サイズが違う(各色は全サイズを持たない)なら color ではなく color_size', () => {
+  // 対象: 色01 は 002・003、色02 は 004・005。サイズ全種(002〜005)は揃うが、色ごとには欠けている。
+  const mk = (c, s) => sku(c, s, true);
+  const group = [mk('01', '002'), mk('01', '003'), mk('02', '004'), mk('02', '005')];
+  const all = [...group, ...regularGrid(['01', '02', '03'], ['002', '003', '004', '005'])];
+  assert.equal(computeScope({ groupL2s: group, allL2s: all }).kind, 'color_size');
+});
+
+test('サイズ軸も同様: 選ばれたサイズが全色を持たないなら color_size', () => {
+  const mk = (c, s) => sku(c, s, true);
+  const group = [mk('01', '002'), mk('02', '002'), mk('01', '003')];
+  const all = [...group, ...regularGrid(['01', '02'], ['002', '003', '004'])];
+  assert.equal(computeScope({ groupL2s: group, allL2s: all }).kind, 'color_size');
+});
