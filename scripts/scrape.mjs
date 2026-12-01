@@ -1648,7 +1648,7 @@ function categoryFromOfficialTags(brand, productId) {
 }
 
 // 商品詳細のパンくずから。取れなかったときは null(呼び出し側が次の手段に進む)。
-async function fetchBreadcrumbCategory(brand, productId) {
+async function fetchBreadcrumbCategory(brand, productId, name) {
   const ref = productCodeOf(productId);
   if (!ref) return { category: null, crumbs: '' };
   const key = `${brand}:${ref.code}:${ref.priceGroup}`;
@@ -1658,7 +1658,7 @@ async function fetchBreadcrumbCategory(brand, productId) {
     const url = `${brandOrigin(brand)}/jp/api/commerce/v5/ja/products/${ref.code}/price-groups/${ref.priceGroup}/details?includeModelSize=false&httpFailure=true`;
     const body = await getJson(url, productPageUrl(brand, ref.code, ref.priceGroup));
     const crumbs = body?.result?.breadcrumbs ?? null;
-    result = { category: categoryFromBreadcrumbs(brand, crumbs), crumbs: describeBreadcrumbs(crumbs) };
+    result = { category: categoryFromBreadcrumbs(brand, crumbs, name), crumbs: describeBreadcrumbs(crumbs) };
   } catch (err) {
     console.log(`[category] ${productId}: 商品詳細を取れなかった: ${err?.message ?? err}`);
   }
@@ -1678,7 +1678,7 @@ async function resolveCategory({ brand, productId, name, storedCategory, already
     categorySourceCounts.stored += 1;
     return storedCategory;
   }
-  const { category: fromCrumbs } = await fetchBreadcrumbCategory(brand, productId);
+  const { category: fromCrumbs } = await fetchBreadcrumbCategory(brand, productId, name);
   if (fromCrumbs) {
     categorySourceCounts.breadcrumb += 1;
     return fromCrumbs;
@@ -1733,7 +1733,7 @@ async function backfillOfficialCategories(sources, { dryRun = false } = {}) {
     let how = 'tags';
     let crumbs = '';
     if (!next) {
-      ({ category: next, crumbs } = await fetchBreadcrumbCategory(row.brand, row.product_id));
+      ({ category: next, crumbs } = await fetchBreadcrumbCategory(row.brand, row.product_id, row.product_name));
       how = 'breadcrumb';
     }
     if (!next) {

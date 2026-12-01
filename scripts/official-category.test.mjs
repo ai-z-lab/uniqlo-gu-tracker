@@ -53,6 +53,13 @@ test('パンくず: 実データの例(UNIQLO)', () => {
   assert.equal(c('outerwear', 'blouson and parkas', 'parka'), 'アウター');
   assert.equal(c('kids', 'tops', 'sweatshirts and hoodies'), 'トップス');
   assert.equal(c('tops', 'sweatshirts and hoodies', 'parka'), 'トップス'); // キッズのエアリズムUVカットパーカ
+  // スウェットの段は、スウェットシャツとスウェットパンツが同居している
+  assert.equal(
+    categoryFromBreadcrumbs('uniqlo', crumbs('tops', 'sweatshirts and hoodies', 'sweat others'), 'ヒートテックボアスウェットパンツ'),
+    'パンツ'
+  );
+  assert.equal(categoryFromBreadcrumbs('uniqlo', crumbs('tops', 'sweatshirts and hoodies', 'bottoms'), 'GIRLS ドライスウェット'), 'パンツ');
+  assert.equal(categoryFromBreadcrumbs('uniqlo', crumbs('tops', 'sweatshirts and hoodies', 'sweatshirts'), 'スウェットシャツ'), 'トップス');
   assert.equal(c('special collaboration', 'comptoir des cotonniers', 'jackets'), 'アウター');
   assert.equal(c('heattech', 'socks', 'regular'), 'その他');
   assert.equal(c('heattech', 'tops', 'long sleeve'), 'トップス');

@@ -106,9 +106,22 @@ function crumbName(c) {
     .trim();
 }
 
+// UNIQLOの「スウェット」(tops / sweatshirts and hoodies)は、スウェットシャツ・パーカと
+// スウェットパンツを一緒に入れた段で、パンくずだけでは上か下かが分からない。この段に
+// 限って、下の段が bottoms のときか、商品名がパンツ類のときにパンツにする
+// (例: ヒートテックボアスウェットパンツ = tops / sweatshirts and hoodies / sweat others)。
+const SWEAT_GROUP = /^sweatshirts and hoodies$/;
+const BOTTOMS_NAME = /(パンツ|ショーツ|ジョガー|レギンス)/;
+
 // breadcrumbs: 商品詳細APIの result.breadcrumbs({ gender, class, category, subcategory })
-export function categoryFromBreadcrumbs(brand, breadcrumbs) {
+// name: 商品名(上のスウェットの段で、上か下かを分けるときだけ使う)
+export function categoryFromBreadcrumbs(brand, breadcrumbs, name = '') {
   if (!breadcrumbs) return null;
+  if (brand === 'uniqlo' && SWEAT_GROUP.test(crumbName(breadcrumbs.category))) {
+    const sub = crumbName(breadcrumbs.subcategory);
+    const isBottoms = /(bottoms|pants|shorts)/.test(sub) || BOTTOMS_NAME.test(String(name).normalize('NFKC'));
+    return isBottoms ? 'パンツ' : 'トップス';
+  }
   const rules = CRUMB_RULES[brand] ?? [];
   for (const level of ['category', 'subcategory', 'class']) {
     const name = crumbName(breadcrumbs[level]);
