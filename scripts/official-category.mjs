@@ -78,7 +78,7 @@ export function categoryFromTags(brand, tags) {
 // ことがあるので、服の種類がいちばんよく出る category 段から見る。
 const CRUMB_RULES = {
   uniqlo: [
-    ['その他', /\b(socks|bedding|accessories|arm cover|bags?|belts?|glasses|gloves|hats?|mask|mufflers?|scarves|shoes|umbrellas?|childbirth)\b/],
+    ['その他', /\b(socks|bedding|accessories|arm cover|bags?|belts?|glasses|gloves|hats?|mask|mufflers?|scarves|shoes|umbrellas?)\b/],
     // ドレスシャツ(dress shirts)を「dress」でワンピースにしないよう、シャツを先に見る。
     ['トップス', /\bpolo\b/],
     ['シャツ', /(shirts and blouses|casual shirts|dress shirts)/],
@@ -98,7 +98,8 @@ const CRUMB_RULES = {
 
 // 2種類の服をまとめた名前の段は、決め手にならないので飛ばして次の段で決める
 // (例: girls / dresses and skirts / skorts はスコート=パンツ)。
-const AMBIGUOUS_CRUMB = /^(dresses and skirts|sweaters and shirts|skirts and dresses)$/;
+// 新生児の「出産準備」(childbirth)も、ボディスーツやカバーオールをまとめた段。
+const AMBIGUOUS_CRUMB = /^(dresses and skirts|sweaters and shirts|skirts and dresses|childbirth)$/;
 
 function crumbName(c) {
   return String(c?.name ?? c ?? '')
