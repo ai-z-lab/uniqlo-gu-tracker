@@ -738,6 +738,22 @@
       white-space: nowrap;
     }
 
+    /* 値下げ・期間限定の対象範囲(全色全サイズでないときだけ)。見落とされないよう橙で目立たせる。 */
+    .scope-badge {
+      display: inline-block;
+      padding: 0.1rem 0.5rem;
+      border-radius: 5px;
+      background: #fff1d6;
+      border: 1px solid #e0a030;
+      color: #7a4a00;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    @media (prefers-color-scheme: dark) {
+      .scope-badge { background: #3a2a0c; border-color: #b9812a; color: #ffd48a; }
+    }
+
     .status-badge {
       flex-shrink: 0;
       display: inline-block;
@@ -1065,6 +1081,7 @@
 
     .row-note.over { color: var(--text); font-weight: 800; }
     .row-note.member { color: var(--status-limited); }
+    .row-note.scope { color: #b36b00; font-weight: 800; }
     .row-note.remarkdown { color: var(--down); }
     .row-note.end-date { color: var(--status-limited); }
 

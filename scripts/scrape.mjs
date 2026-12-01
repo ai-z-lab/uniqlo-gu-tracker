@@ -31,6 +31,7 @@ import path from 'node:path';
 import { catalogSourcesFrom, regularPriceRows } from './regular-prices.mjs';
 import { lineTagsFrom, productLineRows } from './product-lines.mjs';
 import { productFlagRows, STORE_FLAGS } from './product-flags.mjs';
+import { computeScope, hasPartialScopeFlag } from './product-scope.mjs';
 import { categorizeProduct } from './categorize.mjs';
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -1200,6 +1201,61 @@ function pickPriceFlag(body, accept, log) {
   return null;
 }
 
+// l2s API を1回の実行の中で使い回して引く。失敗したものはキャッシュに残さない。
+function fetchL2sBody(brand, productId, priceGroup) {
+  const cacheKey = `${brand}:${productId}:${priceGroup}`;
+  if (!l2sCache.has(cacheKey)) {
+    l2sCache.set(
+      cacheKey,
+      getJson(
+        `${brandOrigin(brand)}/jp/api/commerce/v5/ja/products/${productId}/price-groups/${priceGroup}/l2s` +
+          '?withPrices=true&withStocks=true&includePreviousPrice=false&withMemberPricing=true',
+        listingPageUrl(brand)
+      ).catch((err) => {
+        // 失敗したものを残すと、後続のソースでも同じ失敗を繰り返すだけになる。
+        l2sCache.delete(cacheKey);
+        throw err;
+      })
+    );
+  }
+  return l2sCache.get(cacheKey);
+}
+
+// 値下げ・期間限定の対象範囲。公式が「一部色サイズ対象」と示している商品だけ、
+// 他の価格グループ(通常価格側)のSKUも引いて、対象側と突き合わせる。
+// フラグが無い商品は追加の通信をしない(全色全サイズ)。
+const PRICE_GROUP_CANDIDATES = ['00', '01', '02'];
+async function resolveScope(source, item, productId, priceGroup, body, log) {
+  const groupL2s = body.result.l2s;
+  if (!hasPartialScopeFlag(groupL2s, item)) return computeScope({ groupL2s, allL2s: null, item });
+  const all = [...groupL2s];
+  let fetchedOthers = 0;
+  let failed = false;
+  for (const group of PRICE_GROUP_CANDIDATES) {
+    if (group === priceGroup) continue;
+    try {
+      const other = await fetchL2sBody(source.brand, productId, group);
+      if (isPriceApiBody(other)) {
+        all.push(...other.result.l2s);
+        fetchedOthers += 1;
+      }
+    } catch (err) {
+      // その価格グループが無い商品もある(404/400)。それ以外(タイムアウト・5xx・429)は
+      // 「無かった」ではなく「取れなかった」なので、全体のSKUが分からない扱いにする。
+      if (!/HTTP (400|404)\b/.test(String(err?.message ?? err))) failed = true;
+    }
+  }
+  // 比べる相手が1つも取れていない、または一部が取れていないときは、全色全サイズと
+  // 誤って記録しないよう範囲を未判定(null)にする。
+  if (failed || fetchedOthers === 0) {
+    log(`    scope: ${productId} は一部対象と示されているが、他の価格グループを取り切れず範囲は未判定`);
+    return null;
+  }
+  const scope = computeScope({ groupL2s, allL2s: all, item });
+  if (!scope) log(`    scope: ${productId} は一部対象と示されているが、全体のSKUを取れず範囲は未判定`);
+  return scope;
+}
+
 // 商品1件ぶんを、一覧APIの項目と l2s API のレスポンスだけから組み立てる。
 // 返す形は renderAndExtract と同じなので、記録側は変えずに済む。
 async function extractViaApi(source, item, log = () => {}) {
@@ -1208,22 +1264,7 @@ async function extractViaApi(source, item, log = () => {}) {
   if (!productId) return null;
 
   const url = productPageUrl(source.brand, productId, priceGroup);
-  const cacheKey = `${source.brand}:${productId}:${priceGroup}`;
-  if (!l2sCache.has(cacheKey)) {
-    l2sCache.set(
-      cacheKey,
-      getJson(
-        `${brandOrigin(source.brand)}/jp/api/commerce/v5/ja/products/${productId}/price-groups/${priceGroup}/l2s` +
-          '?withPrices=true&withStocks=true&includePreviousPrice=false&withMemberPricing=true',
-        listingPageUrl(source.brand)
-      ).catch((err) => {
-        // 失敗したものを残すと、後続のソースでも同じ失敗を繰り返すだけになる。
-        l2sCache.delete(cacheKey);
-        throw err;
-      })
-    );
-  }
-  const body = await l2sCache.get(cacheKey);
+  const body = await fetchL2sBody(source.brand, productId, priceGroup);
   if (!isPriceApiBody(body)) {
     log(`    l2s response was not a price payload for ${productId}/${priceGroup}`);
     return null;
@@ -1236,6 +1277,7 @@ async function extractViaApi(source, item, log = () => {}) {
   if (!priced) return null;
 
   const flag = priceFlagFromL2s(body, source.api?.flagCodes ?? [], log);
+  const scope = await resolveScope(source, item, productId, priceGroup, body, log);
   // 記録した価格そのものが会員価格なら、フラグが何であれ 'member'。price_type は
   // 「この金額が何なのか」を表すもので、値下げ棚から見つけた商品でも、実際に
   // 記録した金額が会員価格なら値下げとは呼べない。棚の種類は event_type が持つ。
@@ -1262,6 +1304,9 @@ async function extractViaApi(source, item, log = () => {}) {
     // price_type が 'member' になっても、その値引きに終わりがあることは
     // 変わらないため。
     limitedPriceEndDate: flag?.limitedPriceEndDate ?? null,
+    // 対象範囲。null は「判定できなかった」(全色全サイズとは区別する)。
+    scopeKind: scope?.kind ?? null,
+    scopeDetail: scope?.detail ?? null,
   };
 }
 
@@ -1525,6 +1570,14 @@ function isGenderCheckViolation(error) {
   return error && error.code === '23514' && String(error.message ?? '').includes('gender');
 }
 
+// migration 0012 が適用済みかどうか。未適用なら最初の書き込みで分かるので、そこで外す。
+let scopeColumnsAvailable = true;
+function isMissingScopeColumn(error) {
+  if (!error) return false;
+  const text = `${error.code ?? ''} ${error.message ?? ''}`;
+  return /scope_(kind|detail)/.test(text) && /(PGRST204|42703|column)/.test(text);
+}
+
 async function recordExtractedProduct(extracted, source, productRunState) {
   const url = extracted.url;
   const productId = productIdFromUrl(url, source.brand);
@@ -1612,6 +1665,11 @@ async function recordExtractedProduct(extracted, source, productRunState) {
     limited_price_end_date: extracted.limitedPriceEndDate ?? null,
     scraped_at: nowIso,
   };
+  // 対象範囲の列(migration 0012)がまだDBに無い間も、価格の記録そのものは止めない。
+  if (scopeColumnsAvailable) {
+    row.scope_kind = extracted.scopeKind ?? null;
+    row.scope_detail = extracted.scopeDetail ?? null;
+  }
 
   const writeRow = async (r) => {
     if (existingRowId) {
@@ -1622,6 +1680,13 @@ async function recordExtractedProduct(extracted, source, productRunState) {
     return { error, id: data?.id };
   };
   let written = await writeRow(row);
+  if (isMissingScopeColumn(written.error)) {
+    scopeColumnsAvailable = false;
+    console.log('::warning title=scope-columns::price_events に scope_kind / scope_detail 列がまだ無い(migration 0012 未適用)。範囲なしで記録を続ける');
+    delete row.scope_kind;
+    delete row.scope_detail;
+    written = await writeRow(row);
+  }
   if (isGenderCheckViolation(written.error) && row.gender === 'unisex') {
     row.gender = source.gender ?? null;
     written = await writeRow(row);
