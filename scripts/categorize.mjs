@@ -1,4 +1,6 @@
-// 商品名だけでカテゴリを決める分類。巡回データの category はここで決まる。
+// 商品名だけでカテゴリを決める分類。最後の手段。
+// 巡回データの category は、まず公式の分類(official-category.mjs)から決める。
+// これを使うのは、公式の絞り込みタグにも商品ページのパンくずにも分類が無かった商品だけ。
 // 公式サイトの表示分類と食い違う場合の経緯は shared/notes.md を参照。
 // Best-effort category classification from the product name alone (there is
 // no dedicated category field available from discovery or the product page

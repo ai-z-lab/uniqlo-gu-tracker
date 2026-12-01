@@ -34,6 +34,13 @@ import { imageUrlOfItem } from './product-image.mjs';
 import { productFlagRows, STORE_FLAGS } from './product-flags.mjs';
 import { computeScope, hasPartialScopeFlag } from './product-scope.mjs';
 import { categorizeProduct } from './categorize.mjs';
+import {
+  categoryFromTags,
+  categoryFromBreadcrumbs,
+  describeBreadcrumbs,
+  productCodeOf,
+  tagValuesToFetch,
+} from './official-category.mjs';
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -1433,7 +1440,7 @@ async function cleanupRevisitTestRows() {
 async function fetchLatestRecordedPrice(productId) {
   const { data, error } = await supabase
     .from('price_events')
-    .select('id, price, currency, price_type, limited_price_end_date, scraped_at')
+    .select('id, price, currency, price_type, limited_price_end_date, scraped_at, category')
     .eq('product_id', productId)
     .order('scraped_at', { ascending: false })
     .limit(1);
@@ -1573,6 +1580,215 @@ function isGenderCheckViolation(error) {
   return error && error.code === '23514' && String(error.message ?? '').includes('gender');
 }
 
+// --- カテゴリ(公式の分類から決める。official-category.mjs) ---
+//
+// 1. 一覧の絞り込みタグ: 巡回の最初に、ブランド・区分ごとに「カテゴリ」「ラインナップ」の
+//    各値で一覧を引き、商品コード → タグの対応を作る(全部で百数十リクエスト)。
+// 2. タグで決まらない商品(新生児のボディスーツなど)は、
+//    - すでに記録がある商品なら、前回の記録の分類を使う(初回にパンくずで決めたもの)。
+//    - 初めて記録する商品なら、商品詳細のパンくずで決める。
+// 3. どちらも無いときだけ、商品名のキーワード(categorize.mjs)。
+// 毎回すべての商品の詳細を引くと巡回が30分の上限に近づくので、パンくずは初回だけにしている。
+// 既存の商品をまとめて付け直すときは DEBUG_URL=category-backfill を使う。
+let officialCategoryIndex = new Map();
+const breadcrumbCategoryCache = new Map();
+const categorySourceCounts = { tags: 0, stored: 0, breadcrumb: 0, keyword: 0 };
+const keywordCategoryProducts = [];
+
+async function buildOfficialCategoryIndex(sources) {
+  const index = new Map();
+  const brands = [...new Set(sources.map((s) => s.brand))];
+  let requests = 0;
+  for (const brand of brands) {
+    const url = `${brandOrigin(brand)}/jp/api/commerce/v5/ja/products/search?httpFailure=true`;
+    const referer = listingPageUrl(brand);
+    const genderIds = [...new Set(sources.filter((s) => s.brand === brand).flatMap((s) => s.api?.genderIds ?? []))];
+    const wanted = tagValuesToFetch(brand);
+    for (const genderId of genderIds) {
+      // 区分ごとに集めて、全部のリクエストが通ったときだけ表に足す。途中で失敗した区分を
+      // 混ぜると、トップスのタグだけ付いてシャツのラインナップが欠けた商品がトップスになる。
+      const local = new Map();
+      try {
+        const head = await postJson(url, { genderIds: [genderId], offset: 0, limit: 1 }, referer);
+        requests += 1;
+        const groups = head?.result?.aggregations?.tags ?? [];
+        const present = (groupName) =>
+          new Set((groups.find((g) => g?.groupName === groupName)?.values ?? []).map((v) => v?.name));
+        const targets = [
+          ...wanted.category.filter((v) => present('category').has(v)).map((v) => ['category', v]),
+          ...wanted.lineup.filter((v) => present('lineup').has(v)).map((v) => ['lineup', v]),
+        ];
+        for (const [group, value] of targets) {
+          for (let offset = 0; offset < 5000; offset += 100) {
+            const body = await postJson(url, { genderIds: [genderId], tags: { [group]: [value] }, offset, limit: 100 }, referer);
+            requests += 1;
+            const items = body?.result?.items ?? [];
+            for (const item of items) {
+              if (!item?.productId) continue;
+              const key = `${brand}:${item.productId}`;
+              const entry = local.get(key) ?? { categories: new Set(), lineups: new Set() };
+              (group === 'category' ? entry.categories : entry.lineups).add(value);
+              local.set(key, entry);
+            }
+            const total = body?.result?.pagination?.total ?? 0;
+            await sleep(REQUEST_DELAY_MS);
+            if (items.length === 0 || offset + 100 >= total) break;
+          }
+        }
+        for (const [key, entry] of local) {
+          const merged = index.get(key) ?? { categories: new Set(), lineups: new Set() };
+          for (const c of entry.categories) merged.categories.add(c);
+          for (const l of entry.lineups) merged.lineups.add(l);
+          index.set(key, merged);
+        }
+      } catch (err) {
+        console.log(`::warning title=official-category::${brand} 区分${genderId} の公式タグの取得に失敗(この区分はパンくず・前回の分類で決める): ${err?.message ?? err}`);
+      }
+    }
+  }
+  console.log(`::notice title=official-category::公式の絞り込みタグ ${index.size}商品ぶん(${requests}リクエスト)`);
+  return index;
+}
+
+function categoryFromOfficialTags(brand, productId) {
+  const ref = productCodeOf(productId);
+  if (!ref) return null;
+  return categoryFromTags(brand, officialCategoryIndex.get(`${brand}:${ref.code}`));
+}
+
+// 商品詳細のパンくずから。取れなかったときは null(呼び出し側が次の手段に進む)。
+async function fetchBreadcrumbCategory(brand, productId, name) {
+  const ref = productCodeOf(productId);
+  if (!ref) return { category: null, crumbs: '' };
+  const key = `${brand}:${ref.code}:${ref.priceGroup}`;
+  if (breadcrumbCategoryCache.has(key)) return breadcrumbCategoryCache.get(key);
+  let result = { category: null, crumbs: '' };
+  try {
+    const url = `${brandOrigin(brand)}/jp/api/commerce/v5/ja/products/${ref.code}/price-groups/${ref.priceGroup}/details?includeModelSize=false&httpFailure=true`;
+    const body = await getJson(url, productPageUrl(brand, ref.code, ref.priceGroup));
+    const crumbs = body?.result?.breadcrumbs ?? null;
+    result = { category: categoryFromBreadcrumbs(brand, crumbs, name), crumbs: describeBreadcrumbs(crumbs) };
+  } catch (err) {
+    console.log(`[category] ${productId}: 商品詳細を取れなかった: ${err?.message ?? err}`);
+  }
+  breadcrumbCategoryCache.set(key, result);
+  await sleep(REQUEST_DELAY_MS);
+  return result;
+}
+
+async function resolveCategory({ brand, productId, name, storedCategory, alreadyResolved }) {
+  if (alreadyResolved && storedCategory) return storedCategory;
+  const fromTags = categoryFromOfficialTags(brand, productId);
+  if (fromTags) {
+    categorySourceCounts.tags += 1;
+    return fromTags;
+  }
+  if (storedCategory) {
+    categorySourceCounts.stored += 1;
+    return storedCategory;
+  }
+  const { category: fromCrumbs } = await fetchBreadcrumbCategory(brand, productId, name);
+  if (fromCrumbs) {
+    categorySourceCounts.breadcrumb += 1;
+    return fromCrumbs;
+  }
+  categorySourceCounts.keyword += 1;
+  const fallback = categorizeProduct(brand, name);
+  keywordCategoryProducts.push(`${productId} ${name} → ${fallback}`);
+  return fallback;
+}
+
+function logCategorySources() {
+  const c = categorySourceCounts;
+  console.log(
+    `::notice title=category-sources::カテゴリの決め方 — 公式タグ ${c.tags}件、前回の記録 ${c.stored}件、パンくず ${c.breadcrumb}件、商品名のキーワード ${c.keyword}件`
+  );
+  if (keywordCategoryProducts.length > 0) {
+    console.log('::group::公式の分類が無く、商品名で決めた商品');
+    for (const line of keywordCategoryProducts) console.log(`  ${line}`);
+    console.log('::endgroup::');
+  }
+}
+
+// 記録済みの全商品のカテゴリを、公式の分類で付け直す(DEBUG_URL=category-backfill)。
+// 公式タグ → パンくずの順で決め、どちらも無い商品はいまの分類のまま触らない。
+// -dry を付けると数えるだけで書き込まない。
+const CATEGORY_BACKFILL_TOKEN = 'category-backfill';
+
+async function fetchLatestCategoryPerProduct() {
+  const latest = new Map();
+  for (let from = 0; from < 1_000_000; from += 1000) {
+    const { data, error } = await supabase
+      .from('price_events')
+      .select('id, product_id, product_name, brand, category')
+      .order('id', { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    for (const r of data) latest.set(r.product_id, r);
+    if (data.length < 1000) break;
+  }
+  return latest;
+}
+
+async function backfillOfficialCategories(sources, { dryRun = false } = {}) {
+  officialCategoryIndex = await buildOfficialCategoryIndex(sources);
+  const latest = await fetchLatestCategoryPerProduct();
+  const counts = { tags: 0, breadcrumb: 0, none: 0, unchanged: 0, moved: 0, rowsUpdated: 0, failed: 0 };
+  const transitions = new Map();
+  const examples = [];
+  const noOfficial = [];
+  for (const row of latest.values()) {
+    let next = categoryFromOfficialTags(row.brand, row.product_id);
+    let how = 'tags';
+    let crumbs = '';
+    if (!next) {
+      ({ category: next, crumbs } = await fetchBreadcrumbCategory(row.brand, row.product_id, row.product_name));
+      how = 'breadcrumb';
+    }
+    if (!next) {
+      counts.none += 1;
+      noOfficial.push(`${row.product_id} ${row.product_name} (${row.category})`);
+      continue;
+    }
+    counts[how] += 1;
+    if (next === row.category) {
+      counts.unchanged += 1;
+      continue;
+    }
+    counts.moved += 1;
+    const t = `${row.brand} ${row.category} → ${next}`;
+    transitions.set(t, (transitions.get(t) ?? 0) + 1);
+    if (examples.length < 200) examples.push(`${row.product_id} ${row.product_name}: ${row.category} → ${next}${crumbs ? ` [${crumbs}]` : ''}`);
+    if (dryRun) continue;
+    const { data, error } = await supabase
+      .from('price_events')
+      .update({ category: next })
+      // 分類が空(null)の古い行も直すため、今の値では絞らずに商品の全行を書く。
+      .eq('product_id', row.product_id)
+      .select('id');
+    if (error) {
+      counts.failed += 1;
+      console.log(`[category-backfill] ${row.product_id}: ${error.message}`);
+    } else {
+      counts.rowsUpdated += data?.length ?? 0;
+    }
+  }
+  console.log('::group::分類が変わる組み合わせ');
+  for (const [t, n] of [...transitions].sort((a, b) => b[1] - a[1])) console.log(`  ${t}: ${n}商品`);
+  console.log('::endgroup::');
+  console.log('::group::変わる商品(最大200件)');
+  for (const line of examples) console.log(`  ${line}`);
+  console.log('::endgroup::');
+  console.log('::group::公式の分類が取れなかった商品(いまの分類のまま)');
+  for (const line of noOfficial) console.log(`  ${line}`);
+  console.log('::endgroup::');
+  console.log(
+    `::notice title=category-backfill::全${latest.size}商品 — 公式タグ ${counts.tags}、パンくず ${counts.breadcrumb}、取れず ${counts.none}。` +
+      `分類が変わる ${counts.moved}商品(変わらない ${counts.unchanged})` +
+      (dryRun ? '、書き込みなし' : `、更新した行 ${counts.rowsUpdated}、失敗 ${counts.failed}`)
+  );
+}
+
 // migration 0012 が適用済みかどうか。未適用なら最初の書き込みで分かるので、そこで外す。
 let scopeColumnsAvailable = true;
 // migration 0013(image_url)が適用済みかどうか。考え方は scope と同じ。
@@ -1628,11 +1844,14 @@ async function recordExtractedProduct(extracted, source, productRunState) {
   let previousCurrency;
   let previousPriceType;
   let existingRowId;
+  let storedCategory = null;
   if (existing) {
     ({ isNewProduct, previousPrice, previousCurrency, previousPriceType } = existing);
     existingRowId = existing.rowId;
+    storedCategory = existing.category ?? null;
   } else {
     const latest = await fetchLatestRecordedPrice(productId);
+    storedCategory = latest?.category ?? null;
     existingRowId = latest && isSameJstCalendarDay(latest.scraped_at, nowIso) ? latest.id : null;
     // 今日すでに記録がある(同じ日の2回目の巡回)なら、比較の相手はその行ではなく
     // 前日以前の最新行。今日の行と比べると「初値下げ」「値下げ」が「変動なし」に
@@ -1649,7 +1868,14 @@ async function recordExtractedProduct(extracted, source, productRunState) {
     console.log(`[${source.id}] [${productId}] ${msg}`)
   );
 
-  const category = categorizeProduct(source.brand, extracted.name);
+  const category = await resolveCategory({
+    brand: source.brand,
+    productId,
+    name: extracted.name,
+    storedCategory,
+    // 同じ回のうちに一度決めたものは、そのまま使う。
+    alreadyResolved: Boolean(existing),
+  });
   const eventType = classifyEventType({
     isNewProduct,
     previousPrice,
@@ -1729,6 +1955,7 @@ async function recordExtractedProduct(extracted, source, productRunState) {
     gender: row.gender,
     labeledGender: Boolean(extracted.gender),
     rowId,
+    category,
     isNewProduct,
     previousPrice,
     previousCurrency,
@@ -3190,6 +3417,11 @@ async function main() {
       await recordLinesFromDetails(await fetchAllEventProductIds(), { dryRun: token.endsWith('-dry') });
       return;
     }
+    if (token === CATEGORY_BACKFILL_TOKEN || token === `${CATEGORY_BACKFILL_TOKEN}-dry`) {
+      // 記録済みの全商品のカテゴリを、公式の分類で付け直す。
+      await backfillOfficialCategories(await loadSources(), { dryRun: token.endsWith('-dry') });
+      return;
+    }
     if (token === 'lines-dry') {
       // ライン記録だけを、DBに書かずに試す(ログでライン名と件数を確認する用)。
       await recordProductLines(await loadSources(), { dryRun: true });
@@ -3237,6 +3469,14 @@ async function main() {
   // Shared across every source in this run — see recordExtractedProduct for why.
   const productRunState = new Map();
 
+  // カテゴリを公式の分類から決めるための対応表。失敗しても巡回は続ける(前回の分類・
+  // パンくず・商品名の順で決まる)。
+  try {
+    officialCategoryIndex = await buildOfficialCategoryIndex(sources);
+  } catch (err) {
+    console.log(`::warning title=official-category::公式タグの取得に失敗: ${err?.message ?? err}`);
+  }
+
   for (const source of sources) {
     const result = await processSource(source, productRunState);
     totals.discovered += result.discovered;
@@ -3248,6 +3488,8 @@ async function main() {
     // 時期が長い)。毎回ジョブが赤くなると、本当の失敗に気づけなくなる。
     if (result.discovered === 0 && !source.allowEmpty) totals.emptySources.push(source.id);
   }
+
+  logCategorySources();
 
   // 一覧から外れた既知商品の値上げ確認。失敗しても巡回全体は成功扱いにする
   // (本体の記録はもう済んでいるため)。

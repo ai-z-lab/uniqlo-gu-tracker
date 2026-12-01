@@ -677,7 +677,9 @@ function buildIndex(rows) {
     const rawEventType = latest.event_type || "markdown";
     // 期間限定として記録されていても、価格の種類が会員価格なら別セクションへ。
     const eventType = LIMITED_EVENT_TYPES.has(rawEventType) && latest.price_type === "member" ? "member" : rawEventType;
-    const category = categoryOverrideOf(brand, latest.product_name) || latest.category || (brand === "gu" ? "グッズ・その他" : "その他");
+    // 分類は巡回が公式の分類(一覧の絞り込みタグ・商品ページのパンくず)から決めたもの
+    // (scripts/official-category.mjs)。画面側での上書きはしない。
+    const category = latest.category || (brand === "gu" ? "グッズ・その他" : "その他");
 
     idx[brand] ??= {};
     // 男女兼用はメンズにもレディースにも出す(どちらの一覧にも載っている商品)。
@@ -726,38 +728,6 @@ function buildIndex(rows) {
   return idx;
 }
 
-// 公式サイトの表示分類に合わせる商品(巡回データの分類と食い違うもの)。
-// 巡回データの category は商品名のキーワードで決めており(scripts/categorize.mjs)、
-// 取り込んだ時点の分類が後から直らない。そのため、食い違いが確認できたものは
-// ここで画面表示だけ公式に合わせる。確認した日と根拠は shared/notes.md。
-// - パフテックパーカ(メンズE486172/ウィメンズE469871)：巡回データ=トップス、公式=アウター(2026-11-27)
-// - 「ボタンダウン」のシャツ(18コード)：巡回データ=アウター、公式=シャツ・ポロシャツ(2026-12-01)
-// - フリースジョガーパンツ(E491268/E492008)：巡回データ=アウター、公式=パンツ・ズボン(2026-12-01)
-// - ポケッタブルUVカットパーカ(メンズE469292)、ユーティリティコットンブレンドパーカ(ウィメンズE487396)：巡回データ=トップス、公式=アウター(2026-12-01、Muse確認)
-// - エアリズムUVカットフルジップパーカ(キッズE483716)：巡回データ=インナー・ルームウェア、公式=スウェット(キッズ)。画面ではトップス(2026-12-01、Muse確認)
-// - ユーティリティーショートパーカ(E484513、COMPTOIR DES COTONNIERS)：公式が特別コレクション表示で通常分類が出ないため、上書きしない(未確認)
-// - GU フェイクレザーバルーンヘムパーカ(E360875)、ウォームパデッドパーカ(E357378)：巡回データ=トップス、公式=アウター(2026-12-01)
-const CATEGORY_OVERRIDES = {
-  uniqlo: {
-    "パフテックパーカ": "アウター",
-    "フリースジョガーパンツ": "パンツ",
-    "ポケッタブルUVカットパーカ": "アウター",
-    "ユーティリティコットンブレンドパーカ": "アウター",
-    "エアリズムUVカットフルジップパーカ": "トップス",
-  },
-  gu: { "フェイクレザーバルーンヘムパーカ": "アウター・パンツ", "ウォームパデッドパーカ(2025年度冬商品)": "アウター・パンツ" },
-};
-function categoryOverrideOf(brand, name) {
-  const norm = String(name ?? "").normalize("NFKC");
-  const key = norm.split(/\s[–-]\s|\//)[0].replace(/^\s*(kids|baby)\s*/i, "").replace(/\s+/g, "");
-  const exact = CATEGORY_OVERRIDES[brand]?.[key];
-  if (exact) return exact;
-  // ボタンダウンのシャツ。シャツジャケット(ボタンダウンを含まない)は対象外。
-  // 丈違い・括弧付きの派生名(「フリースジョガーパンツ(丈長め)」)も同じ商品系統。
-  if (brand === "uniqlo" && /^フリースジョガーパンツ/.test(key)) return "パンツ";
-  if (brand === "uniqlo" && /ボタンダウン/.test(norm) && /シャツ/.test(norm) && !/ジャケット/.test(norm)) return "シャツ";
-  return "";
-}
 function categoryOrderFor(brand, categories) {
   const known = CATEGORY_ORDER[brand] || [];
   const ordered = known.filter((c) => categories.includes(c));
