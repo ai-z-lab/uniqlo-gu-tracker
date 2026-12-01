@@ -79,9 +79,10 @@ export function categoryFromTags(brand, tags) {
 const CRUMB_RULES = {
   uniqlo: [
     ['その他', /\b(socks|bedding|accessories|arm cover|bags?|belts?|glasses|gloves|hats?|mask|mufflers?|scarves|shoes|umbrellas?|childbirth)\b/],
-    ['ワンピース', /(dress|jumpsuit|one ?piece)/],
+    // ドレスシャツ(dress shirts)を「dress」でワンピースにしないよう、シャツを先に見る。
     ['トップス', /\bpolo\b/],
     ['シャツ', /(shirts and blouses|casual shirts|dress shirts)/],
+    ['ワンピース', /(dress|jumpsuit|one ?piece)/],
     ['アウター', /(outerwear|blouson|parka|coat|\bdown\b|jacket|pufftech|\bvest)/],
     ['パンツ', /(bottoms|pants|jeans|chinos|trousers|shorts|skirt|skort|culotte|leggings)/],
     ['インナー・ルームウェア', /(innerwear|underwear|\bbra|bodysuit|lounge|pajama|steteco|relaco|heattech|airism)/],
@@ -89,7 +90,7 @@ const CRUMB_RULES = {
   ],
   gu: [
     ['グッズ・その他', /(goods|shoes|socks|bags?|accessor|underwear|roomwear)/],
-    ['ワンピース', /(onepiece|one piece|dress)/],
+    ['ワンピース', /(onepiece|one piece|dress(?! ?shirt))/],
     ['アウター・パンツ', /(outer|pants|skirt|bottoms|jacket|coat|blouson|parka|shorts)/],
     ['トップス', /(tops|shirts|blouse|knit|cardigan|sweat|cutsewn|t ?shirt)/],
   ],

@@ -50,6 +50,7 @@ test('パンくず: 実データの例(UNIQLO)', () => {
   assert.equal(c('newborn2', 'childbirth', 'cotton bodysuits'), 'その他');
   assert.equal(c('shirts and polo shirts', 'casual shirts', 'efc bloadcloth'), 'シャツ'); // ボタンダウン
   assert.equal(c('shirts and polo shirts', 'polo shirts', 'short sleeve'), 'トップス');
+  assert.equal(c('shirts and polo shirts', 'dress shirts', 'regular'), 'シャツ'); // dress でワンピースにしない
   assert.equal(c('outerwear', 'blouson and parkas', 'parka'), 'アウター');
   assert.equal(c('kids', 'tops', 'sweatshirts and hoodies'), 'トップス');
   assert.equal(c('tops', 'sweatshirts and hoodies', 'parka'), 'トップス'); // キッズのエアリズムUVカットパーカ
@@ -81,6 +82,7 @@ test('パンくず: GU', () => {
   assert.equal(c('pantsskirt', 'pants', 'wide'), 'アウター・パンツ');
   assert.equal(c('onepiece', 'onepiece', 'long'), 'ワンピース');
   assert.equal(c('underwear', 'bra', 'wireless'), 'グッズ・その他');
+  assert.equal(c('shirts and blouses', 'dress shirt', 'long'), 'トップス');
 });
 
 test('productCodeOf', () => {

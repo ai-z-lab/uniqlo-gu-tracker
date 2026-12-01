@@ -1754,8 +1754,8 @@ async function backfillOfficialCategories(sources, { dryRun = false } = {}) {
     const { data, error } = await supabase
       .from('price_events')
       .update({ category: next })
+      // 分類が空(null)の古い行も直すため、今の値では絞らずに商品の全行を書く。
       .eq('product_id', row.product_id)
-      .neq('category', next)
       .select('id');
     if (error) {
       counts.failed += 1;
