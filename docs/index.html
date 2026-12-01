@@ -700,10 +700,26 @@
 
     .card .top-row {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: flex-start;
       gap: 0.5rem;
       margin-bottom: 0.5rem;
+    }
+
+    /* 商品名は最低限の幅を必ず残す。バッジ(コラボ名・一部店舗のみ など)が長くて
+       並びきらないときは、バッジの方が次の行へ回る。以前は商品名が1文字幅まで
+       潰れて縦書きのようになっていた(iPad、2026-12-01)。 */
+    .card .top-row h2 {
+      flex: 1 1 9rem;
+      min-width: min(9rem, 100%);
+    }
+
+    /* 長いバッジはカードの幅を超えない。収まらなければバッジの中で折り返す。 */
+    .card .top-row > span {
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     /* Status badge: a filled pill with text, positioned top-right — a
@@ -1221,9 +1237,17 @@
          バッジを上に出して、商品名に横幅を明け渡す。 */
       .card .top-row {
         flex-direction: column-reverse;
+        flex-wrap: nowrap;
         align-items: flex-start;
         gap: 0.3rem;
         margin-bottom: 0.35rem;
+      }
+
+      /* 縦並びなので、商品名の flex の幅指定は高さに効いてしまう。ここでは外す。 */
+      .card .top-row h2 {
+        flex: none;
+        min-width: 0;
+        width: 100%;
       }
 
       /* 商品名は2行まで。長い名前が1枚だけ縦に伸びると、隣の列との段差が
