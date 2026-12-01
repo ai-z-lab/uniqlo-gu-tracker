@@ -1605,6 +1605,9 @@ async function buildOfficialCategoryIndex(sources) {
     const genderIds = [...new Set(sources.filter((s) => s.brand === brand).flatMap((s) => s.api?.genderIds ?? []))];
     const wanted = tagValuesToFetch(brand);
     for (const genderId of genderIds) {
+      // 区分ごとに集めて、全部のリクエストが通ったときだけ表に足す。途中で失敗した区分を
+      // 混ぜると、トップスのタグだけ付いてシャツのラインナップが欠けた商品がトップスになる。
+      const local = new Map();
       try {
         const head = await postJson(url, { genderIds: [genderId], offset: 0, limit: 1 }, referer);
         requests += 1;
@@ -1623,14 +1626,20 @@ async function buildOfficialCategoryIndex(sources) {
             for (const item of items) {
               if (!item?.productId) continue;
               const key = `${brand}:${item.productId}`;
-              const entry = index.get(key) ?? { categories: new Set(), lineups: new Set() };
+              const entry = local.get(key) ?? { categories: new Set(), lineups: new Set() };
               (group === 'category' ? entry.categories : entry.lineups).add(value);
-              index.set(key, entry);
+              local.set(key, entry);
             }
             const total = body?.result?.pagination?.total ?? 0;
             await sleep(REQUEST_DELAY_MS);
             if (items.length === 0 || offset + 100 >= total) break;
           }
+        }
+        for (const [key, entry] of local) {
+          const merged = index.get(key) ?? { categories: new Set(), lineups: new Set() };
+          for (const c of entry.categories) merged.categories.add(c);
+          for (const l of entry.lineups) merged.lineups.add(l);
+          index.set(key, merged);
         }
       } catch (err) {
         console.log(`::warning title=official-category::${brand} 区分${genderId} の公式タグの取得に失敗(この区分はパンくず・前回の分類で決める): ${err?.message ?? err}`);
