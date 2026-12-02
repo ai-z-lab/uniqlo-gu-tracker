@@ -122,6 +122,15 @@ async function main() {
     return;
   }
 
+  // 接続文字列の形だけを点検する(値そのものは出さない)。パスワード欄の貼り忘れや、
+  // URLで特別な意味を持つ文字の混入は、pg からは分かりにくいエラーになるため先に止める。
+  const problem = describeConnectionStringProblem(DATABASE_URL);
+  if (problem) {
+    console.error(`SUPABASE_DB_URL の形に問題がある: ${problem}`);
+    process.exitCode = 1;
+    return;
+  }
+
   const client = new pg.Client({
     connectionString: DATABASE_URL,
     // 接続文字列が明示的にSSLを切っている場合だけ切る。それ以外は証明書を検証する
@@ -229,3 +238,19 @@ main().catch((err) => {
   }
   process.exit(1);
 });
+
+function describeConnectionStringProblem(url) {
+  if (/\s/.test(url)) return '空白や改行が混ざっている(コピー時の余分な文字を消す)';
+  if (url.includes('[') || url.includes(']')) return '[ ] が残っている([YOUR-DATABASE-PASSWORD] を [ ] ごと置き換える)';
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return 'URLとして読めない(postgresql:// で始まる接続文字列を丸ごと入れる)';
+  }
+  if (!/^postgres(ql)?:$/.test(parsed.protocol)) return 'postgresql:// で始まっていない';
+  if (!parsed.username) return 'ユーザー名(postgres.xxxx)が無い';
+  if (!parsed.password) return 'パスワードが入っていない(ユーザー名の後ろの「:」と「@」の間が空)';
+  if (!parsed.hostname.endsWith('.supabase.com')) return 'ホスト名が Supabase のものではない(# / ? を含むパスワードは %23 %2F %3F に置き換える)';
+  return null;
+}
