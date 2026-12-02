@@ -1,0 +1,58 @@
+name: Apply migrations
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/**"
+      - "scripts/migrate.mjs"
+      - ".github/workflows/migrate.yml"
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: "ここまでを『適用済み』として記録だけする。例: 0013_add_image_url_to_price_events.sql"
+        required: false
+        type: string
+
+concurrency:
+  group: migrate
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+
+      - name: Install dependencies
+        working-directory: scripts
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: Apply migrations
+        working-directory: scripts
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          # 0001〜0013 はSupabaseの画面から手で流した。記録が空の初回だけ、
+          # ここまでを「適用済み」として記録してから 0014 以降を流す。
+          INITIAL_BASELINE: 0013_add_image_url_to_price_events.sql
+          # inputs を run: の中に直接展開しない(シェルに解釈されるため)。
+          BASELINE: ${{ inputs.baseline }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::warning title=SUPABASE_DB_URL がありません::リポジトリの Settings → Secrets and variables → Actions に SUPABASE_DB_URL(Supabase の Session pooler の接続文字列)を追加してください。今回は何もせず終了します"
+            exit 0
+          fi
+          if [ -n "$BASELINE" ]; then
+            npm run migrate -- --baseline "$BASELINE"
+          else
+            npm run migrate
+          fi
