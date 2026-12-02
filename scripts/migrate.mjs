@@ -132,6 +132,27 @@ async function main() {
     await ensureLedger(client);
     const applied = await fetchApplied(client);
 
+    // 記録が空っぽ(初回)のときだけ、INITIAL_BASELINE までを「手で適用済み」として
+    // 記録してから続ける。ワークフローを入れる前に手で流した分を流し直さないため。
+    // 記録が1件でもあれば何もしない。
+    const initialBaseline = process.env.INITIAL_BASELINE;
+    if (!baselineUpTo && initialBaseline && applied.size === 0) {
+      const cutoff = migrations.findIndex((m) => m.filename === initialBaseline);
+      if (cutoff < 0) {
+        console.error(`INITIAL_BASELINE に指定された ${initialBaseline} が supabase/migrations/ に無い`);
+        process.exitCode = 1;
+        return;
+      }
+      for (const migration of migrations.slice(0, cutoff + 1)) {
+        await client.query(
+          'insert into public.schema_migrations (filename, checksum) values ($1, $2)',
+          [migration.filename, migration.checksum]
+        );
+        applied.set(migration.filename, migration.checksum);
+        console.log(`  初回の引き継ぎ・記録のみ (SQLは実行しない): ${migration.filename}`);
+      }
+    }
+
     if (baselineUpTo) {
       const cutoff = migrations.findIndex((m) => m.filename === baselineUpTo);
       if (cutoff < 0) {
