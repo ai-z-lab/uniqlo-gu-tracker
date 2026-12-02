@@ -30,7 +30,12 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = path.join(SCRIPT_DIR, '..', 'supabase', 'migrations');
 const SUPABASE_CA_PATH = path.join(SCRIPT_DIR, '..', 'supabase', 'certs', 'prod-ca-2021.crt');
 
-const DATABASE_URL = process.env.SUPABASE_DB_URL;
+// SUPABASE_DB_URL は接続文字列を丸ごと入れても、パスワードだけを入れてもよい。
+// 画面での「[YOUR-DATABASE-PASSWORD] を [ ] ごと置き換える」が手作業では崩れやすいため、
+// 下の normalizeDatabaseUrl で形を整えてから使う(値はログに出さない)。
+const DEFAULT_DB_USER = 'postgres.noiipcsglzhsdjrgjpet';
+const DEFAULT_DB_HOST = 'aws-0-ap-northeast-2.pooler.supabase.com:5432';
+const DATABASE_URL = normalizeDatabaseUrl(process.env.SUPABASE_DB_URL);
 
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
@@ -241,7 +246,7 @@ main().catch((err) => {
 
 function describeConnectionStringProblem(url) {
   if (/\s/.test(url)) return '空白や改行が混ざっている(コピー時の余分な文字を消す)';
-  if (url.includes('[') || url.includes(']')) return '[ ] が残っている([YOUR-DATABASE-PASSWORD] を [ ] ごと置き換える)';
+  if (url.includes('[') || url.includes(']')) return '[ ] が残っている(見本の [YOUR-DATABASE-PASSWORD] のまま。Secret はパスワードだけを入れてもよい)';
   let parsed;
   try {
     parsed = new URL(url);
@@ -253,4 +258,32 @@ function describeConnectionStringProblem(url) {
   if (!parsed.password) return 'パスワードが入っていない(ユーザー名の後ろの「:」と「@」の間が空)';
   if (!parsed.hostname.endsWith('.supabase.com')) return 'ホスト名が Supabase のものではない(# / ? を含むパスワードは %23 %2F %3F に置き換える)';
   return null;
+}
+
+function normalizeDatabaseUrl(raw) {
+  if (!raw) return raw;
+  const value = raw.trim();
+  const placeholder = '[YOUR-DATABASE-PASSWORD]';
+  const cleanPassword = (pw) => {
+    let p = pw.split(placeholder).join('');
+    if (p.startsWith('[') && p.endsWith(']')) p = p.slice(1, -1);
+    try { p = decodeURIComponent(p); } catch { /* % を含む生のパスワードはそのまま */ }
+    return p;
+  };
+  // パスワードだけが入っている場合は、このプロジェクトの Session pooler の文字列を組み立てる
+  if (!/^postgres(ql)?:\/\//.test(value)) {
+    const pw = cleanPassword(value);
+    if (!pw) return value;
+    console.log('SUPABASE_DB_URL はパスワードのみ。Session pooler の接続文字列を組み立てて使う');
+    return `postgresql://${DEFAULT_DB_USER}:${encodeURIComponent(pw)}@${DEFAULT_DB_HOST}/postgres`;
+  }
+  // 接続文字列の場合、パスワード部分(最初の「ユーザー名:」から最後の「@」まで)を整える
+  const m = value.match(/^(postgres(?:ql)?:\/\/[^:/@]+:)(.*)@([^@]+)$/);
+  if (!m) return value;
+  const [, head, rawPw, tail] = m;
+  const pw = cleanPassword(rawPw);
+  if (!pw) return value;
+  const fixed = `${head}${encodeURIComponent(pw)}@${tail}`;
+  if (fixed !== value) console.log('SUPABASE_DB_URL のパスワード部分を整えて使う([ ] や見本の文字を除去・記号をエンコード)');
+  return fixed;
 }
