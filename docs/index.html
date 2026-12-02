@@ -1,18 +1,19 @@
 <!doctype html>
-<html lang="ja">
+<html lang="ja" data-brand="uniqlo">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#e60012" />
   <title>UNIQLO / GU 価格トラッカー</title>
   <meta name="description" content="UNIQLO・GUの値下げ・期間限定価格・初値下げ・初期間限定・値上げをブランド/性別/カテゴリ別に一覧できる価格トラッカーです。" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏷️</text></svg>" />
   <style>
     :root {
-      --bg: #f7f7f8;
+      --bg: #ffffff;
       --surface: #ffffff;
-      --border: #e5e5ea;
-      --text: #1c1c1e;
-      --text-muted: #6b6b70;
+      --border: #dddddd;
+      --text: #1b1b1b;
+      --text-muted: #6a6a6a;
       --up: #d1453b;
       --down: #1f8a4c;
       --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.04);
@@ -20,10 +21,17 @@
       /* Brand colors — deliberately distinct hues so a UNIQLO vs GU view is
          unmistakable at a glance (tab, content accent bar, and every card's
          left stripe all use this). */
-      --brand-uniqlo: #e2231a;
-      --brand-uniqlo-soft: #fbe4e2;
-      --brand-gu: #0057b8;
-      --brand-gu-soft: #dce9f9;
+      --brand-uniqlo: #e60012;
+      --brand-uniqlo-soft: #fde6e7;
+      --brand-gu: #0b2d84;
+      --brand-gu-soft: #e2e7f3;
+
+      /* ページ全体のテーマ色。選択中のブランドで切り替わる(html[data-brand])。
+         ヘッダーの帯・ブランドタブは、ダークモードでも白文字が読めるよう
+         この濃い色(solid)で塗る。 */
+      --brand-uniqlo-solid: #e60012;
+      --brand-gu-solid: #0b2d84;
+      --accent: var(--brand-uniqlo-solid);
 
       /* Status colors (event_type) — intentionally NOT reused as brand
          colors; kept distinguishable from brand color by being applied as a
@@ -41,8 +49,12 @@
       --status-member: #7a5bb5;
       --status-price_up: #7c3aed;
 
-      --tab-bg: #ececef;
-      --tab-hover: #dedee3;
+      --tab-bg: #f2f2f2;
+      --tab-hover: #e6e6e6;
+    }
+
+    html[data-brand="gu"] {
+      --accent: var(--brand-gu-solid);
     }
 
     @media (prefers-color-scheme: dark) {
@@ -58,8 +70,8 @@
 
         --brand-uniqlo: #ff5449;
         --brand-uniqlo-soft: #3a1f1c;
-        --brand-gu: #5b9bf5;
-        --brand-gu-soft: #1c2b3f;
+        --brand-gu: #6f9cf0;
+        --brand-gu-soft: #1a2540;
 
         --status-markdown: #ff6f63;
         --status-first_markdown: #ff8fb3;
@@ -83,22 +95,57 @@
       line-height: 1.5;
     }
 
+    /* ヘッダーは選択中ブランドの色で塗った横いっぱいの帯。
+       UNIQLOは赤、GUは紺。公式ロゴは使わず、色と四角い形だけで「らしさ」を出す。 */
     header {
-      padding: 2rem 1.25rem 1rem;
-      max-width: 1080px;
-      margin: 0 auto;
+      background: var(--accent);
+      color: #fff;
+      padding: 1.1rem max(1.25rem, calc((100% - 1080px) / 2 + 1.25rem)) 1rem;
+      margin-bottom: 1.25rem;
+      transition: background-color 0.2s;
+    }
+
+    .header-title {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      margin-bottom: 0.45rem;
+    }
+
+    .logo-mark {
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      width: 2.6rem;
+      height: 2.6rem;
+      background: #fff;
+      color: var(--accent);
+      font-size: 1.35rem;
+      font-weight: 900;
+      line-height: 1;
+      transition: color 0.2s;
     }
 
     header h1 {
-      margin: 0 0 0.25rem;
-      font-size: 1.5rem;
-      letter-spacing: -0.01em;
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      line-height: 1.25;
+    }
+
+    header h1 small {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      opacity: 0.85;
     }
 
     header p {
       margin: 0;
-      color: var(--text-muted);
-      font-size: 0.9rem;
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 0.82rem;
     }
 
     main {
@@ -173,7 +220,7 @@
       font-size: 0.8rem;
       font-weight: 700;
       padding: 0.35rem 0.8rem;
-      border-radius: 999px;
+      border-radius: 2px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text-muted);
@@ -260,7 +307,7 @@
       gap: 0.4rem;
       padding: 0.3rem;
       background: var(--tab-bg);
-      border-radius: 12px;
+      border-radius: 2px;
       margin-bottom: 1rem;
     }
 
@@ -273,7 +320,7 @@
       font-size: 0.95rem;
       font-weight: 700;
       padding: 0.55rem 0.8rem;
-      border-radius: 9px;
+      border-radius: 2px;
       cursor: pointer;
       transition: background-color 0.15s, color 0.15s;
     }
@@ -295,12 +342,24 @@
        以前は性別タブだけ --surface での塗り分けだったが、ダークモードでは
        --surface(#202124) が土台の --tab-bg(#232427) より暗く、浮き上がるはず
        のタブが沈んで見分けがつかなくなっていた。 */
+    .brand-tabs {
+      padding: 0;
+      gap: 0;
+      background: transparent;
+      border: 2px solid var(--accent);
+      transition: border-color 0.2s;
+    }
+    .brand-tabs button {
+      border-radius: 0;
+      letter-spacing: 0.06em;
+      color: var(--text);
+    }
     .brand-tabs button[data-brand="uniqlo"].active {
-      background: var(--brand-uniqlo);
+      background: var(--brand-uniqlo-solid);
       color: #fff;
     }
     .brand-tabs button[data-brand="gu"].active {
-      background: var(--brand-gu);
+      background: var(--brand-gu-solid);
       color: #fff;
     }
     .tabs button[hidden] {
@@ -1489,7 +1548,10 @@
 </head>
 <body>
   <header>
-    <h1>UNIQLO / GU 価格トラッカー</h1>
+    <div class="header-title">
+      <span class="logo-mark" aria-hidden="true">¥</span>
+      <h1><small>PRICE TRACKER</small>UNIQLO / GU 価格トラッカー</h1>
+    </div>
     <p>ブランド・性別・値下げ/期間限定/初値下げ/初期間限定/値上げ・カテゴリ別に商品を一覧できます。</p>
   </header>
   <main>
@@ -1531,6 +1593,6 @@
     カテゴリはUNIQLO/GUの正式な分類ではなく、商品名からの推定(簡易キーワード判定)です。
   </footer>
 
-  <script type="module" src="./app.js?v=20261201b"></script>
+  <script type="module" src="./app.js?v=20261202c"></script>
 </body>
 </html>

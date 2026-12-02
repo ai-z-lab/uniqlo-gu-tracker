@@ -2636,6 +2636,16 @@ function updateTabs() {
   setActiveTab(brandTabsEl, "brand", state.brand);
   setActiveTab(genderTabsEl, "gender", state.gender);
   setActiveTab(viewTabsEl, "view", state.view);
+  applyBrandTheme();
+}
+
+// ページ全体(ヘッダーの帯など)の色を選択中のブランドに合わせる。
+// スマホのブラウザのアドレスバーの色(theme-color)も同じ色にする。
+const THEME_COLOR = { uniqlo: "#e60012", gu: "#0b2d84" };
+function applyBrandTheme() {
+  document.documentElement.dataset.brand = state.brand;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && THEME_COLOR[state.brand]) meta.setAttribute("content", THEME_COLOR[state.brand]);
 }
 
 brandTabsEl.addEventListener("click", (e) => {
