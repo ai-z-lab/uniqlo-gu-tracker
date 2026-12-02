@@ -20,6 +20,7 @@
 // 側の文字列を使うこと — 詳細は README の「マイグレーションの自動適用」を参照。
 
 import { readdir, readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +28,7 @@ import pg from 'pg';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = path.join(SCRIPT_DIR, '..', 'supabase', 'migrations');
+const SUPABASE_CA_PATH = path.join(SCRIPT_DIR, '..', 'supabase', 'certs', 'prod-ca-2021.crt');
 
 const DATABASE_URL = process.env.SUPABASE_DB_URL;
 
@@ -124,7 +126,12 @@ async function main() {
     connectionString: DATABASE_URL,
     // 接続文字列が明示的にSSLを切っている場合だけ切る。それ以外は証明書を検証する
     // (検証を無効化する逃げ道は用意しない — 失敗したら README の接続文字列の項を見る)。
-    ssl: /[?&]sslmode=disable(&|$)/.test(DATABASE_URL) ? false : { rejectUnauthorized: true },
+    // Supabase の Postgres / pooler の証明書は Supabase 独自のルートCAで署名されていて、
+    // Node 標準の信頼ストアには入っていない。ダッシュボードの Database Settings →
+    // SSL configuration で配布されている prod-ca-2021.crt を同梱し、それで検証する。
+    ssl: /[?&]sslmode=disable(&|$)/.test(DATABASE_URL)
+      ? false
+      : { rejectUnauthorized: true, ca: readFileSync(SUPABASE_CA_PATH, 'utf8') },
   });
   await client.connect();
 
