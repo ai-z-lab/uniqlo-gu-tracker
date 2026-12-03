@@ -2202,12 +2202,18 @@ async function recordLinesFromDetails(productIds, { dryRun = false } = {}) {
 // 既存の商品をまとめて埋めるときは DEBUG_URL=attributes-backfill(複数回に分けて実行してよい)。
 const ATTRIBUTES_BACKFILL_TOKEN = 'attributes-backfill';
 
+// 属性の読み取り方(product-attributes.mjs)を変えたら、この日時を変更した時刻に進める。
+// これより前に記録した行は「未取得」とみなし、巡回・attributes-backfill が引き直して上書きする
+// (古い読み取り方の検索語が残り続けないようにするため)。
+const ATTRIBUTES_VALID_SINCE = '2026-12-03T01:00:00Z';
+
 async function fetchAttributeIds() {
   const ids = new Set();
   for (let from = 0; from < 100000; from += 1000) {
     const { data, error } = await supabase
       .from('product_attributes')
       .select('product_id')
+      .gte('fetched_at', ATTRIBUTES_VALID_SINCE)
       .order('product_id', { ascending: true })
       .range(from, from + 999);
     if (error) throw error;
