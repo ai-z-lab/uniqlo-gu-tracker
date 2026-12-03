@@ -2747,9 +2747,15 @@ function identLineOf(row) {
   if (number) parts.push(`品番 ${number}`);
   const kind = row?.scope_kind;
   const scopedColors = (kind === "color" || kind === "color_size") ? row?.scope_detail?.colors : null;
-  const colors = scopedColors?.length ? scopedColors : productAttributes.get(row?.product_id)?.colors ?? [];
+  const groupColors = productAttributes.get(row?.product_id)?.colors ?? [];
+  const colors = scopedColors?.length ? scopedColors : groupColors;
   if (colors.length) {
-    const names = colors.map((c) => (c.name ? `${c.code} ${c.name}` : c.code));
+    // 範囲の記録に色名が無いときは、公式の属性の色名で補う(同じ価格グループの色なので一致する)。
+    const nameByCode = new Map(groupColors.filter((c) => c.name).map((c) => [c.code, c.name]));
+    const names = colors.map((c) => {
+      const name = c.name ?? nameByCode.get(c.code);
+      return name ? `${c.code} ${name}` : c.code;
+    });
     parts.push(`対象カラー ${names.join(" / ")}`);
   }
   return parts.join(" ・ ");
