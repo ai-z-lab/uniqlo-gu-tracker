@@ -2063,7 +2063,7 @@ function overlayMuseInbox(data, inbox) {
   const sameWindow = !inbox.period || !currentPeriod || inbox.period === currentPeriod;
   const kept = sameWindow ? set.items.filter((it) => !incoming.has(keyOf(it))) : [];
   set.items = [...kept, ...incoming.values()].map((it) => ({ ...it, url: it.url || `https://www.${inbox.brand === "gu" ? "gu-global" : "uniqlo"}.com/jp/ja/search?q=${encodeURIComponent(it.name)}` }));
-  for (const k of ["title", "checked", "period", "until", "note"]) if (inbox[k]) set[k] = inbox[k];
+  for (const k of ["title", "checked", "from", "period", "until", "note"]) if (inbox[k]) set[k] = inbox[k];
 }
 
 async function fetchPreview() {
@@ -2196,16 +2196,27 @@ function previewStartOf(set) {
   return `${year}-${String(month).padStart(2, "0")}-${String(m[2]).padStart(2, "0")}`;
 }
 
-// 巡回データで最も新しい日(日本時間)。期間限定予想を消す基準に使う。
-let latestCrawlDayAll = null;
+// ブランドごとの、期間限定の記録が最後に入った日(日本時間)。期間限定予想を消す基準に使う。
+let latestLimitedDayByBrand = new Map();
 
-// 期間限定予想は、期間の初日の巡回データが入ったら出さない(Issue #107)。初日からは
-// 本物の期間限定価格が一覧に出るので、予想と並ぶと二重表示になるため。初日の巡回が
-// まだ(失敗した日も含む)なら予想を出し続ける。
+function latestLimitedDaysOf(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    if (!LIMITED_EVENT_TYPES.has(row.event_type)) continue;
+    const day = jstDayOf(row.scraped_at);
+    if (day && !(map.get(row.brand) >= day)) map.set(row.brand, day);
+  }
+  return map;
+}
+
+// 期間限定予想は、期間の初日にそのブランドの期間限定の記録が入ったら出さない(Issue #107)。
+// 初日からは本物の期間限定価格が一覧に出るので、予想と並ぶと二重表示になるため。
+// その巡回がまだ(失敗した日や、別ブランドだけ記録された日も含む)なら予想を出し続ける。
 function isForecastSuperseded(set) {
   if (previewNamesOf(set).tab !== "期間限定予想") return false;
   const start = previewStartOf(set);
-  return Boolean(start && latestCrawlDayAll && latestCrawlDayAll >= start);
+  const latest = latestLimitedDayByBrand.get(set.brand);
+  return Boolean(start && latest && latest >= start);
 }
 
 function previewItemsFor(brand, gender) {
@@ -3072,7 +3083,7 @@ async function main() {
   renderUpdated(data);
   index = buildIndex(data);
   trackerNormalByName = buildTrackerNormalLookup(data);
-  latestCrawlDayAll = lastCrawlDayOf(data);
+  latestLimitedDayByBrand = latestLimitedDaysOf(data);
   updateTabs();
   renderContent();
 
