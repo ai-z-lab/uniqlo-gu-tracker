@@ -215,6 +215,8 @@ let productFlags = new Map();
 // 公式の属性(product_id → { search: 正規化した検索用文字列, colors: [{code,name}] })。
 // 検索と、カードの対象カラー表示に使う。最初の表示を待たせないよう、一覧を出した後で読む。
 let productAttributes = new Map();
+// カードの品番・対象カラーの行 → その行の元になった記録(属性を読んだ後の書き換え用)。
+const identRows = new WeakMap();
 function attributeSearchTextOf(productId) {
   return productAttributes.get(productId)?.search ?? "";
 }
@@ -1007,6 +1009,8 @@ function renderCard(product) {
     const line = document.createElement("div");
     line.className = "ident";
     line.textContent = ident;
+    // 属性を後から読んだとき、一覧を描き直さずにこの行だけ書き換えるため。
+    identRows.set(line, latest);
     card.appendChild(line);
   }
 
@@ -3031,9 +3035,18 @@ async function main() {
   updateTabs();
   renderContent();
 
-  // 属性は後から読み、読めたら描き直す(検索中なら素材などでも当たるようになる・対象カラーが出る)。
+  // 属性は後から読む。一覧は描き直さない(開いているグループが閉じてしまうため)。
+  // 出ているカードの品番・対象カラーの行だけを書き換え、検索中のときだけ絞り込み直す。
   productAttributes = await fetchProductAttributes();
-  if (productAttributes.size > 0) renderContent();
+  if (productAttributes.size === 0) return;
+  if (state.query) {
+    renderContent();
+    return;
+  }
+  for (const line of document.querySelectorAll(".ident")) {
+    const row = identRows.get(line);
+    if (row) line.textContent = identLineOf(row);
+  }
 }
 
 // 検索は打つたびに絞り込む(少し待ってから)。
