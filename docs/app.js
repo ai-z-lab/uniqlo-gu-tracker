@@ -212,6 +212,14 @@ function collabBrandInName(name) {
 let productLines = new Map();
 // 販売場所の制限(product_id → ['limitedStore'|'onlineOnly'])。
 let productFlags = new Map();
+// 公式の属性(product_id → { search: 正規化した検索用文字列, colors: [{code,name}] })。
+// 検索と、カードの対象カラー表示に使う。最初の表示を待たせないよう、一覧を出した後で読む。
+let productAttributes = new Map();
+// カードの品番・対象カラーの行 → その行の元になった記録(属性を読んだ後の書き換え用)。
+const identRows = new WeakMap();
+function attributeSearchTextOf(productId) {
+  return productAttributes.get(productId)?.search ?? "";
+}
 
 const currencyFormatter = (currency) =>
   new Intl.NumberFormat("ja-JP", { style: "currency", currency, maximumFractionDigits: 0 });
@@ -992,6 +1000,19 @@ function renderCard(product) {
   }
 
   if (facts.childElementCount > 0) card.appendChild(facts);
+
+  // 品番と対象カラー。値下げ・期間限定が一部の色だけのとき、どの色かをその場で
+  // 判断できるようにする(#92)。一部の色のときは範囲の記録から、それ以外は価格グループの
+  // 色(公式の属性)から出す。属性がまだ読めていない間は品番だけ。
+  const ident = identLineOf(latest);
+  if (ident) {
+    const line = document.createElement("div");
+    line.className = "ident";
+    line.textContent = ident;
+    // 属性を後から読んだとき、一覧を描き直さずにこの行だけ書き換えるため。
+    identRows.set(line, latest);
+    card.appendChild(line);
+  }
 
   const endDateText = formatLimitedPriceEndDate(latest.limited_price_end_date);
   if (endDateText) {
@@ -1840,7 +1861,7 @@ function normalizeQuery(text) {
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[\u3041-\u3096]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
-    .replace(/[\s\u30fb\u30fc\-_/・.,、。()（）［］\[\]]+/g, "");
+    .replace(/[\s\u30fb\u30fc\-_/・.,、。()（）［］\[\]%％]+/g, "");
 }
 
 // 呼び方の違い(略称・通称・表記ゆれ)。同じグループはどれで検索しても互いに当たる。
@@ -1860,6 +1881,21 @@ const SEARCH_SYNONYM_GROUPS = [
   ["ジャケット", "ブルゾン", "アウター"],
   ["レギンス", "スパッツ", "タイツ"],
   ["バッグ", "鞄", "カバン"],
+  // 素材の表記ゆれ(Issue #101)。名前は「メリノ」だけ、探す側は「メリノウール」、のような割れ方。
+  ["メリノウール", "メリノ", "エクストラファインメリノ"],
+  ["スフレヤーン", "スフレ"],
+  // 「ウール」⇔「毛」は同義語にしない(「裏起毛」「毛玉」に当たるため)。素材構成に毛が
+  // あるときは、巡回が属性の文字列に「ウール」を入れている(product-attributes.mjs)。
+  ["プレミアムラム", "ラムウール", "ラム"],
+  ["カシミヤ", "カシミア"],
+  ["コットン", "綿"],
+  ["リネン", "麻"],
+  ["シルク", "絹"],
+  ["タートルネック", "タートル"],
+  ["ドライ", "速乾"],
+  // 「洗濯機可」は入れない(手洗いだけの商品が「洗濯機可」で当たってしまうため)。
+  ["ウォッシャブル", "洗える"],
+  ["UVカット", "UVプロテクション"],
 ].map((g) => g.map(normalizeQuery));
 
 // 一方向の言い換え(広い言葉 → 当たってほしい商品名)。「肌着」で探したらヒートテックやエアリズムも
@@ -1877,6 +1913,7 @@ const SEARCH_BROAD_TERMS = {
   "アウター": ["ジャケット", "コート", "ブルゾン", "ダウン", "パーカ", "フリース"],
   "ルームウェア": ["ラウンジ", "パジャマ", "スウェット", "リラコ"],
   "部屋着": ["ラウンジ", "パジャマ", "スウェット", "リラコ", "ルームウェア"],
+  "ルーム": ["ルームウェア", "ラウンジ", "パジャマ", "リラコ"],
 }
 const SEARCH_BROAD_NORMALIZED = Object.entries(SEARCH_BROAD_TERMS).map(([k, v]) => [normalizeQuery(k), v.map(normalizeQuery)]);
 
@@ -1906,7 +1943,23 @@ function tokenMatches(token, hay, hayBigrams) {
   return tb.size > 0 && hit / tb.size >= 0.75;
 }
 
-// 検索語を空白で区切り、すべての語が商品名・カテゴリ・性別のどこかに当たる商品を残す。
+// 公式の属性(素材構成・素材や形のタグ・パンくず・特徴)の検索用文字列に当たるか。
+// 説明文まで入っていて長いので、2文字ずつの一致率(あいまい一致)は使わない。そのまま含むか、
+// 同義語のどれかを含むか、広い言葉の言い換えを含むかだけを見る(関係ない商品を拾わないため)。
+function attributeMatches(token, attrHay) {
+  if (!attrHay) return false;
+  if (attrHay.includes(token)) return true;
+  for (const group of SEARCH_SYNONYM_GROUPS) {
+    if (group.some((m) => m === token) && group.some((m) => attrHay.includes(m))) return true;
+  }
+  for (const [k, targets] of SEARCH_BROAD_NORMALIZED) {
+    if (k === token && targets.some((m) => attrHay.includes(m))) return true;
+  }
+  return false;
+}
+
+// 検索語を空白で区切り、すべての語が商品名・カテゴリ・品番、または公式の属性(素材・形・特徴)の
+// どこかに当たる商品を残す。名前に素材や形が入っていない商品も、素材名・形・混率(綿100)で引ける。
 function makeProductMatcher(rawQuery) {
   const tokens = String(rawQuery ?? "")
     .split(/[\s\u3000]+/)
@@ -1917,7 +1970,8 @@ function makeProductMatcher(rawQuery) {
     const l = p.latest || {};
     const hay = normalizeQuery(`${l.product_name ?? ""} ${p.category ?? l.category ?? ""} ${l.product_id ?? ""}`);
     const hayBigrams = bigramsOf(hay);
-    return tokens.every((t) => tokenMatches(t, hay, hayBigrams));
+    const attrHay = attributeSearchTextOf(l.product_id);
+    return tokens.every((t) => tokenMatches(t, hay, hayBigrams) || attributeMatches(t, attrHay));
   };
 }
 
@@ -2680,6 +2734,27 @@ const SCOPE_LABELS = {
   size: "一部のサイズのみ",
   color_size: "一部の色・サイズのみ",
 };
+// "uniqlo-E450536-000-01" → "450536"(公式サイトの品番の表記)。
+function productNumberOf(productId) {
+  const m = String(productId ?? "").match(/-E?(\d{6})-\d{3}/i);
+  return m ? m[1] : null;
+}
+
+// カードの「品番 450536 ・ 対象カラー 03 GRAY / 09 BLACK」。
+function identLineOf(row) {
+  const parts = [];
+  const number = productNumberOf(row?.product_id);
+  if (number) parts.push(`品番 ${number}`);
+  const kind = row?.scope_kind;
+  const scopedColors = (kind === "color" || kind === "color_size") ? row?.scope_detail?.colors : null;
+  const colors = scopedColors?.length ? scopedColors : productAttributes.get(row?.product_id)?.colors ?? [];
+  if (colors.length) {
+    const names = colors.map((c) => (c.name ? `${c.code} ${c.name}` : c.code));
+    parts.push(`対象カラー ${names.join(" / ")}`);
+  }
+  return parts.join(" ・ ");
+}
+
 function scopeInfoOf(row) {
   const kind = row?.scope_kind;
   const label = SCOPE_LABELS[kind];
@@ -2907,6 +2982,30 @@ async function fetchProductFlags() {
   return map;
 }
 
+// 公式の属性を全件読む。表がまだ無い・読めないときは空にして、検索が商品名だけになり、
+// 対象カラーが出ないだけにする。
+async function fetchProductAttributes() {
+  const map = new Map();
+  try {
+    for (let from = 0; from < 100000; from += PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("product_attributes")
+        .select("product_id, search_text, colors")
+        .order("product_id", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+      if (error) throw error;
+      for (const r of data) {
+        map.set(r.product_id, { search: normalizeQuery(r.search_text ?? ""), colors: Array.isArray(r.colors) ? r.colors : [] });
+      }
+      if (data.length < PAGE_SIZE) break;
+    }
+  } catch (err) {
+    console.warn("product_attributes を読めませんでした(検索は商品名だけ・対象カラーは出しません):", err?.message ?? err);
+    return new Map();
+  }
+  return map;
+}
+
 async function main() {
   const flagsPromise = fetchProductFlags();
   const regularPromise = fetchRegularPrices();
@@ -2936,6 +3035,19 @@ async function main() {
   trackerNormalByName = buildTrackerNormalLookup(data);
   updateTabs();
   renderContent();
+
+  // 属性は後から読む。一覧は描き直さない(開いているグループが閉じてしまうため)。
+  // 出ているカードの品番・対象カラーの行だけを書き換え、検索中のときだけ絞り込み直す。
+  productAttributes = await fetchProductAttributes();
+  if (productAttributes.size === 0) return;
+  if (state.query) {
+    renderContent();
+    return;
+  }
+  for (const line of document.querySelectorAll(".ident")) {
+    const row = identRows.get(line);
+    if (row) line.textContent = identLineOf(row);
+  }
 }
 
 // 検索は打つたびに絞り込む(少し待ってから)。

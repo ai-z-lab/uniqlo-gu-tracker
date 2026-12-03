@@ -31,6 +31,7 @@ import path from 'node:path';
 import { catalogSourcesFrom, regularPriceRows } from './regular-prices.mjs';
 import { lineTagsFrom, productLineRows, linesFromDetail, groupProductIdsByCode } from './product-lines.mjs';
 import { imageUrlOfItem } from './product-image.mjs';
+import { attributesFromDetail, detailRefOf } from './product-attributes.mjs';
 import { productFlagRows, STORE_FLAGS } from './product-flags.mjs';
 import { computeScope, hasPartialScopeFlag } from './product-scope.mjs';
 import { categorizeProduct } from './categorize.mjs';
@@ -2194,6 +2195,65 @@ async function recordLinesFromDetails(productIds, { dryRun = false } = {}) {
   console.log(`::notice title=product-lines-detail::詳細を確認 ${checked}商品(失敗 ${failed})、タグに無いコラボ ${found.length}商品を${dryRun ? '検出(書き込みなし)' : '記録'}`);
 }
 
+// 商品の公式の属性(素材・形・特徴・色)を product_attributes に記録する(product-attributes.mjs)。
+// 検索で、名前に入っていない素材・形・混率でも当たるようにするため(Issue #101)。
+// 一度取れば変わりにくいので、まだ記録の無い商品だけ詳細を引く。1回の巡回で引く数と
+// 時間には上限を置き、残りは翌日以降に回す(巡回の制限時間を食いつぶさないため)。
+// 既存の商品をまとめて埋めるときは DEBUG_URL=attributes-backfill(複数回に分けて実行してよい)。
+const ATTRIBUTES_BACKFILL_TOKEN = 'attributes-backfill';
+
+async function fetchAttributeIds() {
+  const ids = new Set();
+  for (let from = 0; from < 100000; from += 1000) {
+    const { data, error } = await supabase
+      .from('product_attributes')
+      .select('product_id')
+      .order('product_id', { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    for (const r of data) ids.add(r.product_id);
+    if (data.length < 1000) break;
+  }
+  return ids;
+}
+
+async function recordProductAttributes(productIds, { maxProducts = 400, maxMs = 8 * 60_000, dryRun = false } = {}) {
+  const known = await fetchAttributeIds();
+  const todo = [...new Set(productIds)].filter((id) => !known.has(id) && detailRefOf(id));
+  const started = Date.now();
+  let written = 0;
+  let failed = 0;
+  const samples = [];
+  for (const productId of todo.slice(0, maxProducts)) {
+    if (Date.now() - started > maxMs) break;
+    const ref = detailRefOf(productId);
+    try {
+      const url = `${brandOrigin(ref.brand)}/jp/api/commerce/v5/ja/products/${ref.code}/price-groups/${ref.priceGroup}/details?includeModelSize=false&httpFailure=true`;
+      const body = await getJson(url, productPageUrl(ref.brand, ref.code, ref.priceGroup));
+      const attrs = attributesFromDetail(body?.result);
+      if (!attrs) throw new Error('詳細が空');
+      const row = { product_id: productId, brand: ref.brand, ...attrs, fetched_at: new Date().toISOString() };
+      if (samples.length < 5) samples.push(`${productId} ${body?.result?.name ?? ''}: ${row.composition ?? '-'} / ${(row.search_text ?? '').slice(0, 120)}`);
+      if (!dryRun) {
+        const { error } = await supabase.from('product_attributes').upsert(row, { onConflict: 'product_id' });
+        if (error) throw error;
+      }
+      written += 1;
+    } catch (err) {
+      failed += 1;
+      if (failed <= 10) console.log(`[attributes] ${productId}: ${err?.message ?? err}`);
+    }
+    await sleep(REQUEST_DELAY_MS);
+  }
+  console.log('::group::attributes 例');
+  for (const line of samples) console.log(`  ${line}`);
+  console.log('::endgroup::');
+  const left = todo.length - written - failed;
+  console.log(
+    `::notice title=product-attributes::属性を${dryRun ? '取得(書き込みなし)' : '記録'} ${written}商品(失敗 ${failed})、未取得の残り ${Math.max(left, 0)}商品`
+  );
+}
+
 // 販売場所に制限がある商品(一部店舗・オンライン限定)を product_flags に記録する。
 // 公式の商品データのフラグで絞り込んだ一覧から取る。確認できた商品の checked_at を毎回更新し、
 // 画面は古い行(フラグが外れた商品)を無視する。
@@ -3409,6 +3469,35 @@ async function probeSearchShape() {
   }
 }
 
+
+// 商品詳細の返答の形を調べる診断(素材・特徴の項目名を確かめる用)。
+// 実行: debug_url に detail-shape-probe
+const DETAIL_SHAPE_PROBE_TOKEN = 'detail-shape-probe';
+const DETAIL_SHAPE_SAMPLES = [
+  ['uniqlo', 'E450536-000', '00'],
+  ['uniqlo', 'E487939-000', '00'],
+  ['uniqlo', 'E484249-000', '00'],
+  ['gu', 'E351181-000', '00'],
+];
+async function probeDetailShape() {
+  for (const [brand, code, pg] of DETAIL_SHAPE_SAMPLES) {
+    console.log(`::group::detail-shape ${brand} ${code}/${pg}`);
+    try {
+      const url = `${brandOrigin(brand)}/jp/api/commerce/v5/ja/products/${code}/price-groups/${pg}/details?includeModelSize=false&httpFailure=true`;
+      const body = await getJson(url, productPageUrl(brand, code, pg));
+      const r = body?.result ?? {};
+      console.log(`keys: ${Object.keys(r).join(', ')}`);
+      for (const [k, v] of Object.entries(r)) {
+        const text = typeof v === 'string' ? v : JSON.stringify(v);
+        if (text && text.length > 0) console.log(`  ${k}: ${text.slice(0, 600)}`);
+      }
+    } catch (err) {
+      console.log(`取得失敗: ${err.message}`);
+    }
+    console.log('::endgroup::');
+  }
+}
+
 async function main() {
   if (DEBUG_URL) {
     const token = DEBUG_URL.trim();
@@ -3425,6 +3514,19 @@ async function main() {
     if (token === 'lines-dry') {
       // ライン記録だけを、DBに書かずに試す(ログでライン名と件数を確認する用)。
       await recordProductLines(await loadSources(), { dryRun: true });
+      return;
+    }
+    if (token === ATTRIBUTES_BACKFILL_TOKEN || token === `${ATTRIBUTES_BACKFILL_TOKEN}-dry`) {
+      // 記録済みの商品の属性をまとめて埋める。上限に達したら、もう一度実行すれば続きから。
+      await recordProductAttributes(await fetchAllEventProductIds(), {
+        maxProducts: token.endsWith('-dry') ? 20 : 5000,
+        maxMs: 24 * 60_000,
+        dryRun: token.endsWith('-dry'),
+      });
+      return;
+    }
+    if (token === DETAIL_SHAPE_PROBE_TOKEN) {
+      await probeDetailShape();
       return;
     }
     if (token === SEARCH_SHAPE_PROBE_TOKEN) {
@@ -3521,6 +3623,13 @@ async function main() {
     await recordLinesFromDetails(newIds);
   } catch (err) {
     console.log(`::warning title=product-lines-detail::詳細からのライン記録に失敗: ${err?.message ?? err}`);
+  }
+
+  // 公式の属性(素材・形・色)。まだ記録の無い商品だけ。失敗しても巡回全体は成功扱い。
+  try {
+    await recordProductAttributes([...productRunState.keys()]);
+  } catch (err) {
+    console.log(`::warning title=product-attributes::属性の記録に失敗: ${err?.message ?? err}`);
   }
 
   // 販売場所の制限(一部店舗・オンライン限定)の記録。失敗しても巡回全体は成功扱い。
