@@ -2184,10 +2184,35 @@ function trackerNormalFor(brand, it) {
   return originals.length === 1 ? originals[0] : null;
 }
 
+// チラシの期間限定予想が始まる日("YYYY-MM-DD")。from があればそれ、無ければ period の
+// 最初の「月/日」に until(無ければ checked)の年を当てる(12/28〜1/3 のような年またぎは前年)。
+function previewStartOf(set) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(set?.from ?? "")) return set.from;
+  const m = String(set?.period ?? "").normalize("NFKC").match(/(\d{1,2})\/(\d{1,2})/);
+  const ref = String(set?.until || set?.checked || "").match(/^(\d{4})-(\d{2})/);
+  if (!m || !ref) return null;
+  const month = Number(m[1]);
+  const year = Number(ref[1]) - (set?.until && month > Number(ref[2]) ? 1 : 0);
+  return `${year}-${String(month).padStart(2, "0")}-${String(m[2]).padStart(2, "0")}`;
+}
+
+// 巡回データで最も新しい日(日本時間)。期間限定予想を消す基準に使う。
+let latestCrawlDayAll = null;
+
+// 期間限定予想は、期間の初日の巡回データが入ったら出さない(Issue #107)。初日からは
+// 本物の期間限定価格が一覧に出るので、予想と並ぶと二重表示になるため。初日の巡回が
+// まだ(失敗した日も含む)なら予想を出し続ける。
+function isForecastSuperseded(set) {
+  if (previewNamesOf(set).tab !== "期間限定予想") return false;
+  const start = previewStartOf(set);
+  return Boolean(start && latestCrawlDayAll && latestCrawlDayAll >= start);
+}
+
 function previewItemsFor(brand, gender) {
   const set = previewSetFor(brand);
   if (!set) return [];
   if (set.until && jstDayOf(new Date()) > set.until) return [];
+  if (isForecastSuperseded(set)) return [];
   return set.items
     .filter((it) => gender === "all" || !it.gender || it.gender === gender)
     .map((it) => {
@@ -3039,6 +3064,7 @@ async function main() {
   renderUpdated(data);
   index = buildIndex(data);
   trackerNormalByName = buildTrackerNormalLookup(data);
+  latestCrawlDayAll = lastCrawlDayOf(data);
   updateTabs();
   renderContent();
 
