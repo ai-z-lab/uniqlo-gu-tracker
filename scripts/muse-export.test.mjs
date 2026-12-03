@@ -26,6 +26,19 @@ test('changePoints は同じ値の行をまとめる', () => {
   assert.deepEqual(c.map((x) => [x.price, x.event_type]), [[2990, 'first_markdown'], [2990, 'markdown'], [1990, 'markdown']]);
 });
 
+test('changePoints は対象の色が変わった行も残し、範囲の中身を持つ', () => {
+  const one = { colors: [{ code: '09' }] };
+  const two = { colors: [{ code: '09' }, { code: '03' }] };
+  const h = [
+    row(1, 1990, 'markdown', { scope_kind: 'color', scope_detail: one }),
+    row(2, 1990, 'markdown', { scope_kind: 'color', scope_detail: { ...one } }),
+    row(3, 1990, 'markdown', { scope_kind: 'color', scope_detail: two }),
+  ];
+  const c = changePoints(h);
+  assert.equal(c.length, 2);
+  assert.deepEqual(c[1].scope_detail, two);
+});
+
 test('値下げ段階は公開ページと同じく値上げで数え直す', () => {
   assert.equal(markdownStageCount([row(1, 2990, 'first_markdown'), row(2, 1990, 'markdown')]), 2);
   assert.equal(markdownStageCount([row(1, 1990, 'markdown'), row(2, 2990, 'price_up'), row(3, 2990, 'markdown')]), 0);

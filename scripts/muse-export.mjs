@@ -81,9 +81,18 @@ export function stageLabel(history) {
   return '値上げ';
 }
 
-// 毎日同じ値の行が書かれるので、価格・種類・範囲・終了日のどれかが変わった
-// 行だけを残す。
+// 毎日同じ値の行が書かれるので、価格・種類・範囲(対象の色・サイズまで)・終了日の
+// どれかが変わった行だけを残す。
 const CHANGE_KEYS = ['price', 'list_price', 'event_type', 'price_type', 'scope_kind', 'limited_price_end_date'];
+
+// jsonb はキーの順が揃って返るが、念のため順に依らない形で比べる。
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
 
 function changeOf(row) {
   return {
@@ -94,6 +103,7 @@ function changeOf(row) {
     price_type: row.price_type ?? null,
     scope_kind: row.scope_kind ?? null,
     limited_end_date: row.limited_price_end_date ?? null,
+    scope_detail: row.scope_detail ?? null,
   };
 }
 
@@ -101,7 +111,11 @@ export function changePoints(history) {
   const out = [];
   let prev = null;
   for (const row of history) {
-    if (!prev || CHANGE_KEYS.some((k) => (row[k] ?? null) !== (prev[k] ?? null))) out.push(changeOf(row));
+    const changed =
+      !prev ||
+      CHANGE_KEYS.some((k) => (row[k] ?? null) !== (prev[k] ?? null)) ||
+      stableJson(row.scope_detail) !== stableJson(prev.scope_detail);
+    if (changed) out.push(changeOf(row));
     prev = row;
   }
   return out;
@@ -148,7 +162,6 @@ export function buildMuseExport(rows, extras = {}, now = new Date()) {
       last_seen: jstMinute(latest.scraped_at),
       current: {
         ...changeOf(latest),
-        scope_detail: latest.scope_detail ?? null,
         stage: recent.length > 0 ? stageLabel(recent) : null,
       },
       changes: changePoints(history),
