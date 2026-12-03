@@ -3511,14 +3511,13 @@ async function probeDetailShape() {
 // 置いたあと公開URLを読み直し、generated_at が今回の値になったことを確かめる。
 const MUSE_EXPORT_TOKEN = 'muse-export';
 
-async function fetchAllRows(table, columns, orderColumn) {
+// orderColumns は一意になる組にする(ページの境目で行が抜けたり重なったりしないように)。
+async function fetchAllRows(table, columns, orderColumns, narrow = (q) => q) {
   const rows = [];
   for (let from = 0; from < 1_000_000; from += 1000) {
-    const { data, error } = await supabase
-      .from(table)
-      .select(columns)
-      .order(orderColumn, { ascending: true })
-      .range(from, from + 999);
+    let query = narrow(supabase.from(table).select(columns));
+    for (const c of orderColumns) query = query.order(c, { ascending: true });
+    const { data, error } = await query.range(from, from + 999);
     if (error) throw error;
     rows.push(...data);
     if (data.length < 1000) break;
@@ -3539,11 +3538,16 @@ async function exportForMuse() {
   const events = await fetchAllRows(
     'price_events',
     'id, product_id, product_name, brand, url, price, scraped_at, category, gender, event_type, limited_price_end_date, list_price, price_type, scope_kind, scope_detail, image_url',
-    'id'
+    ['id']
   );
-  const lineRows = await fetchAllRows('product_lines', 'product_id, line_key, line_label', 'product_id');
-  const flagRows = await fetchAllRows('product_flags', 'product_id, flag_key', 'product_id');
-  const attrRows = await fetchAllRows('product_attributes', 'product_id, composition, colors', 'product_id');
+  const lineRows = await fetchAllRows('product_lines', 'product_id, line_key, line_label', ['product_id', 'line_key']);
+  // 販売場所の制限は、外れても行が残る(確認日時が更新されないだけ)。公開ページと
+  // 同じく48時間以内に確認できたものだけを出す。
+  const flagsSince = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+  const flagRows = await fetchAllRows('product_flags', 'product_id, flag_key', ['product_id', 'flag_key'], (q) =>
+    q.gte('checked_at', flagsSince)
+  );
+  const attrRows = await fetchAllRows('product_attributes', 'product_id, composition, colors', ['product_id']);
   const out = buildMuseExport(events, {
     lines: groupValues(lineRows, 'product_id', (r) => r.line_label || r.line_key),
     flags: groupValues(flagRows, 'product_id', (r) => r.flag_key),
