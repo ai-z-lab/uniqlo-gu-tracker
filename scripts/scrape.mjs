@@ -3409,6 +3409,35 @@ async function probeSearchShape() {
   }
 }
 
+
+// 商品詳細の返答の形を調べる診断(素材・特徴の項目名を確かめる用)。
+// 実行: debug_url に detail-shape-probe
+const DETAIL_SHAPE_PROBE_TOKEN = 'detail-shape-probe';
+const DETAIL_SHAPE_SAMPLES = [
+  ['uniqlo', 'E450536-000', '00'],
+  ['uniqlo', 'E487939-000', '00'],
+  ['uniqlo', 'E484249-000', '00'],
+  ['gu', 'E351181-000', '00'],
+];
+async function probeDetailShape() {
+  for (const [brand, code, pg] of DETAIL_SHAPE_SAMPLES) {
+    console.log(`::group::detail-shape ${brand} ${code}/${pg}`);
+    try {
+      const url = `${brandOrigin(brand)}/jp/api/commerce/v5/ja/products/${code}/price-groups/${pg}/details?includeModelSize=false&httpFailure=true`;
+      const body = await getJson(url, productPageUrl(brand, code, pg));
+      const r = body?.result ?? {};
+      console.log(`keys: ${Object.keys(r).join(', ')}`);
+      for (const [k, v] of Object.entries(r)) {
+        const text = typeof v === 'string' ? v : JSON.stringify(v);
+        if (text && text.length > 0) console.log(`  ${k}: ${text.slice(0, 600)}`);
+      }
+    } catch (err) {
+      console.log(`取得失敗: ${err.message}`);
+    }
+    console.log('::endgroup::');
+  }
+}
+
 async function main() {
   if (DEBUG_URL) {
     const token = DEBUG_URL.trim();
@@ -3425,6 +3454,10 @@ async function main() {
     if (token === 'lines-dry') {
       // ライン記録だけを、DBに書かずに試す(ログでライン名と件数を確認する用)。
       await recordProductLines(await loadSources(), { dryRun: true });
+      return;
+    }
+    if (token === DETAIL_SHAPE_PROBE_TOKEN) {
+      await probeDetailShape();
       return;
     }
     if (token === SEARCH_SHAPE_PROBE_TOKEN) {
