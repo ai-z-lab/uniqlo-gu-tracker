@@ -2205,7 +2205,7 @@ const ATTRIBUTES_BACKFILL_TOKEN = 'attributes-backfill';
 // 属性の読み取り方(product-attributes.mjs)を変えたら、この日時を変更した時刻に進める。
 // これより前に記録した行は「未取得」とみなし、巡回・attributes-backfill が引き直して上書きする
 // (古い読み取り方の検索語が残り続けないようにするため)。
-const ATTRIBUTES_VALID_SINCE = '2026-12-03T01:00:00Z';
+const ATTRIBUTES_VALID_SINCE = '2026-12-03T00:45:00Z';
 
 async function fetchAttributeIds() {
   const ids = new Set();
