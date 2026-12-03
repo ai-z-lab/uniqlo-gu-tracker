@@ -54,3 +54,11 @@ test('detailRefOf: product_id を詳細APIの単位にする', () => {
   assert.deepEqual(detailRefOf('gu-E351181-000'), { brand: 'gu', code: 'E351181-000', priceGroup: '00' });
   assert.equal(detailRefOf('bad'), null);
 });
+
+test('compositionTerms: ポケット布やリブなど付属の部位は素材に数えない', () => {
+  const t = compositionTerms('本体: 86% ポリエステル, 14% ポリウレタン/ ポケット布: 100% 綿');
+  assert.ok(!t.includes('綿100') && !t.includes('コットン'));
+  assert.ok(t.includes('ポリエステル'));
+  const d = compositionTerms('表地: 100% ナイロン/ 中わた: 90% ダウン, 10% フェザー/ 裏地: 100% ポリエステル');
+  assert.ok(d.includes('ダウン') && d.includes('ナイロン100') && !d.includes('ポリエステル100'));
+});

@@ -50,10 +50,24 @@ export function parseComposition(text) {
   return out;
 }
 
-// 混率を検索語の形にする。「毛 100%」→「毛100 ウール100 毛 ウール」。
+// 部位ごとの表記(「本体: 57% 綿/ リブ部分: 73% ポリエステル」)のうち、商品の素材と言えない
+// 付属の部位。ポケット布が綿100%でも「綿100」で当たってはいけない。
+const ACCESSORY_PART = /ポケット|リブ|裏地|別布|ゴム|テープ|付属|ひも|紐|ボタン|ファスナー/;
+
+export function mainCompositionText(text) {
+  const plain = stripHtml(text).normalize('NFKC');
+  const parts = plain.split('/').map((p) => p.trim()).filter(Boolean);
+  const kept = parts.filter((p) => {
+    const m = p.match(/^([^:%\d]+):/);
+    return !(m && ACCESSORY_PART.test(m[1]));
+  });
+  return (kept.length > 0 ? kept : parts).join(' / ');
+}
+
+// 混率を検索語の形にする。「毛 100%」→「毛100 ウール100 毛 ウール」。付属の部位は除く。
 export function compositionTerms(text) {
   const terms = new Set();
-  for (const { material, pct } of parseComposition(text)) {
+  for (const { material, pct } of parseComposition(mainCompositionText(text))) {
     const names = [material, ...(MATERIAL_ALIASES[material] ?? [])];
     for (const n of names) {
       terms.add(n);
