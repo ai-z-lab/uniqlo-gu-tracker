@@ -33,6 +33,7 @@ import { lineTagsFrom, productLineRows, linesFromDetail, groupProductIdsByCode }
 import { imageUrlOfItem } from './product-image.mjs';
 import { attributesFromDetail, detailRefOf } from './product-attributes.mjs';
 import { productFlagRows, STORE_FLAGS } from './product-flags.mjs';
+import { buildMuseExport, EXPORT_BUCKET } from './muse-export.mjs';
 import { computeScope, hasPartialScopeFlag } from './product-scope.mjs';
 import { categorizeProduct } from './categorize.mjs';
 import {
@@ -3504,6 +3505,86 @@ async function probeDetailShape() {
   }
 }
 
+// 値下げ履歴の書き出し(Issue #92、muse-export.mjs)。全期間の price_events を
+// 商品ごとの変化点に縮め、Supabase Storage の公開バケットへブランド別の JSON で
+// 置く。Muse は公開URLを読むだけで、DBの鍵もリポジトリの更新も要らない。
+// 置いたあと公開URLを読み直し、generated_at が今回の値になったことを確かめる。
+const MUSE_EXPORT_TOKEN = 'muse-export';
+
+// orderColumns は一意になる組にする(ページの境目で行が抜けたり重なったりしないように)。
+async function fetchAllRows(table, columns, orderColumns, narrow = (q) => q) {
+  const rows = [];
+  for (let from = 0; from < 1_000_000; from += 1000) {
+    let query = narrow(supabase.from(table).select(columns));
+    for (const c of orderColumns) query = query.order(c, { ascending: true });
+    const { data, error } = await query.range(from, from + 999);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < 1000) break;
+  }
+  return rows;
+}
+
+function groupValues(rows, key, value) {
+  const map = new Map();
+  for (const r of rows) {
+    if (!map.has(r[key])) map.set(r[key], []);
+    map.get(r[key]).push(value(r));
+  }
+  return map;
+}
+
+async function exportForMuse() {
+  const events = await fetchAllRows(
+    'price_events',
+    'id, product_id, product_name, brand, url, price, scraped_at, category, gender, event_type, limited_price_end_date, list_price, price_type, scope_kind, scope_detail, image_url',
+    ['id']
+  );
+  const lineRows = await fetchAllRows('product_lines', 'product_id, line_key, line_label', ['product_id', 'line_key']);
+  // 販売場所の制限は、外れても行が残る(確認日時が更新されないだけ)。公開ページと
+  // 同じく48時間以内に確認できたものだけを出す。
+  const flagsSince = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+  const flagRows = await fetchAllRows('product_flags', 'product_id, flag_key', ['product_id', 'flag_key'], (q) =>
+    q.gte('checked_at', flagsSince)
+  );
+  const attrRows = await fetchAllRows('product_attributes', 'product_id, composition, colors', ['product_id']);
+  const out = buildMuseExport(events, {
+    lines: groupValues(lineRows, 'product_id', (r) => r.line_label || r.line_key),
+    flags: groupValues(flagRows, 'product_id', (r) => r.flag_key),
+    attributes: new Map(attrRows.map((r) => [r.product_id, { composition: r.composition, colors: r.colors ?? [] }])),
+  });
+
+  const { error: bucketError } = await supabase.storage.getBucket(EXPORT_BUCKET);
+  if (bucketError) {
+    const { error } = await supabase.storage.createBucket(EXPORT_BUCKET, { public: true });
+    if (error && !/already exists/i.test(error.message ?? '')) throw error;
+  }
+
+  for (const [brand, body] of Object.entries(out)) {
+    const json = JSON.stringify(body);
+    const path = `${brand}.json`;
+    const { error } = await supabase.storage
+      .from(EXPORT_BUCKET)
+      .upload(path, new Blob([json], { type: 'application/json' }), {
+        upsert: true,
+        contentType: 'application/json',
+        cacheControl: '300',
+      });
+    if (error) throw error;
+    const publicUrl = supabase.storage.from(EXPORT_BUCKET).getPublicUrl(path).data.publicUrl;
+    // 置いたものが公開URLで読めるか、今回の内容になっているかを確かめる(CDNの
+    // 古い控えを避けるため、確認用の問い合わせ文字列を付ける)。
+    const check = await fetch(`${publicUrl}?check=${Date.now()}`);
+    const seen = check.ok ? (await check.json())?.generated_at : null;
+    const fresh = seen === body.generated_at;
+    console.log(
+      `::notice title=muse-export::${path} ${body.product_count}商品・${(json.length / 1024 / 1024).toFixed(1)}MB ` +
+        `generated_at=${body.generated_at} 公開URLの確認=${fresh ? 'OK' : `NG(HTTP ${check.status}, ${seen})`} ${publicUrl}`
+    );
+    if (!fresh) throw new Error(`${path} の公開URLが今回の内容になっていない`);
+  }
+}
+
 async function main() {
   if (DEBUG_URL) {
     const token = DEBUG_URL.trim();
@@ -3529,6 +3610,10 @@ async function main() {
         maxMs: 24 * 60_000,
         dryRun: token.endsWith('-dry'),
       });
+      return;
+    }
+    if (token === MUSE_EXPORT_TOKEN) {
+      await exportForMuse();
       return;
     }
     if (token === DETAIL_SHAPE_PROBE_TOKEN) {
@@ -3643,6 +3728,13 @@ async function main() {
     await recordProductFlags(sources);
   } catch (err) {
     console.log(`::warning title=product-flags::フラグ記録に失敗: ${err?.message ?? err}`);
+  }
+
+  // Muse 向けの値下げ履歴の書き出し(全部の記録を終えた後)。失敗しても巡回全体は成功扱い。
+  try {
+    await exportForMuse();
+  } catch (err) {
+    console.log(`::warning title=muse-export::書き出しに失敗: ${err?.message ?? err}`);
   }
 
   console.log(

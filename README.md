@@ -531,6 +531,22 @@ Supabase 上の状態を最初に発見した時点で確定させ、それを�
 Actions の手動実行で `debug_url` に `attributes-backfill` を入れます(時間の上限で止まったら、
 もう一度実行すれば続きから。`attributes-backfill-dry` は20件を見るだけで書き込みません)。
 
+### 値下げ履歴の書き出し(Muse 向け)
+
+毎日の巡回の最後に、全期間の価格の記録を商品ごとの「変わった点」だけに縮めて、
+Supabase Storage の公開バケット `muse-export` にブランド別の JSON で置きます
+(`scripts/muse-export.mjs`)。鍵なしで読めます。
+
+- https://noiipcsglzhsdjrgjpet.supabase.co/storage/v1/object/public/muse-export/uniqlo.json
+- https://noiipcsglzhsdjrgjpet.supabase.co/storage/v1/object/public/muse-export/gu.json
+
+中身は `generated_at`(UTC)・`generated_at_jst`・`product_count` と、商品ごとの
+名前・性別・分類・URL・画像・ライン・販売場所の制限(flags)・混率・色、
+`first_seen`/`last_seen`(日本時間)、今の状態 `current`(価格・定価・種類・範囲・
+期間限定の終了日・公開ページと同じ数え方の段階)、`changes`(価格・定価・種類・
+価格の種類・範囲(対象の色・サイズ)・終了日のどれかが変わった時点の一覧)です。手動で作り直すときは
+Actions の `debug_url` に `muse-export` を入れます。
+
 なお、`0002` のマイグレーション適用前に記録された古い行には
 `category`/`gender`/`event_type` が入っていません。次回以降のスクレイプで
 上書きされる(同じ product_id で新しい行が追加される)まで、そうした古い
