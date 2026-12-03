@@ -39,6 +39,12 @@ test('changePoints は対象の色が変わった行も残し、範囲の中身�
   assert.deepEqual(c[1].scope_detail, two);
 });
 
+test('最新の行に写真が無ければ、最後に分かっていた写真を使う', () => {
+  const h = [row(1, 1990, 'markdown', { image_url: 'https://example.com/a.jpg' }), row(2, 2990, 'price_up', { image_url: null })];
+  const out = buildMuseExport(h, {}, new Date('2026-11-20T00:00:00Z'));
+  assert.equal(out.uniqlo.products[0].image_url, 'https://example.com/a.jpg');
+});
+
 test('値下げ段階は公開ページと同じく値上げで数え直す', () => {
   assert.equal(markdownStageCount([row(1, 2990, 'first_markdown'), row(2, 1990, 'markdown')]), 2);
   assert.equal(markdownStageCount([row(1, 1990, 'markdown'), row(2, 2990, 'price_up'), row(3, 2990, 'markdown')]), 0);

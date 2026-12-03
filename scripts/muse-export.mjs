@@ -121,6 +121,13 @@ export function changePoints(history) {
   return out;
 }
 
+// 最新の行に値が無いとき(値上げの見回りの行は写真を持たない等)は、さかのぼって
+// 最後に分かっていた値を使う。公開ページの photoUrlOf と同じ考え方。
+function lastKnown(history, key) {
+  for (let i = history.length - 1; i >= 0; i--) if (history[i][key]) return history[i][key];
+  return null;
+}
+
 function byTime(a, b) {
   return String(a.scraped_at).localeCompare(String(b.scraped_at)) || (a.id ?? 0) - (b.id ?? 0);
 }
@@ -149,11 +156,11 @@ export function buildMuseExport(rows, extras = {}, now = new Date()) {
     brands[brand] ??= [];
     brands[brand].push({
       product_id: productId,
-      name: latest.product_name ?? null,
-      gender: latest.gender ?? null,
-      category: latest.category ?? null,
-      url: latest.url ?? null,
-      image_url: latest.image_url ?? null,
+      name: lastKnown(history, 'product_name'),
+      gender: lastKnown(history, 'gender'),
+      category: lastKnown(history, 'category'),
+      url: lastKnown(history, 'url'),
+      image_url: lastKnown(history, 'image_url'),
       lines: lines.get(productId) ?? [],
       flags: flags.get(productId) ?? [],
       composition: attr?.composition ?? null,
