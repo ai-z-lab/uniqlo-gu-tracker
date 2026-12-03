@@ -2354,6 +2354,14 @@ function appendPreviewSection(container) {
     }
     card.appendChild(facts);
 
+    // 対象範囲の注記(「〜は対象外」「サイズ110〜160cm」など)。Museが scope に書いた文をそのまま小さく出す。
+    if (typeof it.scope === "string" && it.scope.trim()) {
+      const scope = document.createElement("div");
+      scope.className = "ident";
+      scope.textContent = it.scope.trim();
+      card.appendChild(scope);
+    }
+
     // ふだんの期間限定のカードと同じ「12月3日まで」の行(チラシ由来のとき)。
     const endDateText = fromFlyer ? formatLimitedPriceEndDate(set.until) : null;
     if (endDateText) {
