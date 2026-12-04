@@ -93,9 +93,10 @@ const DEFAULT_TO_LATEST_DATE = new Set(["markdown", "first_markdown", "first_lim
 // たいてい数件〜数十件で、そこで一段開かせるのはただの手間。
 const AUTO_OPEN_MAX = 30;
 
+// 見出しの並び順。アウターを先頭にする(Issue #112、本人の指摘「通常アウターは一番上」)。
 const CATEGORY_ORDER = {
-  uniqlo: ["トップス", "シャツ", "アウター", "パンツ", "ワンピース", "ビジネス", "インナー・ルームウェア", "その他"],
-  gu: ["トップス", "アウター・パンツ", "ワンピース", "グッズ・その他"],
+  uniqlo: ["アウター", "トップス", "シャツ", "パンツ", "ワンピース", "ビジネス", "インナー・ルームウェア", "その他"],
+  gu: ["アウター・パンツ", "トップス", "ワンピース", "グッズ・その他"],
 };
 
 // 曜日タブの「すべて」。数値(0=日〜6=土)と混ざらない値にしておく。
@@ -995,7 +996,8 @@ function renderCard(product) {
   } else if (latest.in_stock_size_count != null && latest.in_stock_size_count > 0) {
     const sizes = document.createElement("span");
     sizes.className = "fact sizes";
-    sizes.textContent = `在庫${latest.in_stock_size_count}サイズ`;
+    // 数えているのは色×サイズの組み合わせ(SKU)。「サイズ」だけだとサイズの種類数に読める(Issue #111)。
+    sizes.textContent = `在庫 色×サイズ${latest.in_stock_size_count}通り`;
     facts.appendChild(sizes);
   }
 
@@ -1197,7 +1199,7 @@ function renderTableRow(product) {
   if (endDateText && !offerOver) addNote(endDateText, "end-date");
   if (latest.stock_status === "stock_out") addNote("在庫なし", "sold-out");
   else if (latest.in_stock_size_count != null && latest.in_stock_size_count > 0) {
-    addNote(`在庫${latest.in_stock_size_count}サイズ`, "sizes");
+    addNote(`在庫 色×サイズ${latest.in_stock_size_count}通り`, "sizes");
   }
   if (notes.childElementCount > 0) nameCell.appendChild(notes);
   row.appendChild(nameCell);
