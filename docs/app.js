@@ -1970,8 +1970,11 @@ function makeProductMatcher(rawQuery) {
   if (!tokens.length) return null;
   return (p) => {
     const l = p.latest || {};
-    const hay = normalizeQuery(`${l.product_name ?? ""} ${p.category ?? l.category ?? ""} ${l.product_id ?? ""}`);
-    const hayBigrams = bigramsOf(hay);
+    const nameHay = normalizeQuery(`${l.product_name ?? ""} ${p.category ?? l.category ?? ""}`);
+    const hay = nameHay + normalizeQuery(l.product_id ?? "");
+    // あいまい一致(2文字ずつ)は商品名・カテゴリだけで見る。品番の数字(例: E485421-000-00 の「10」「00」)
+    // まで入れると、「ウール100」が「ウル」「10」「00」でエアリズムウルトラストレッチセットに当たっていた(Issue #110)。
+    const hayBigrams = bigramsOf(nameHay);
     const attrHay = attributeSearchTextOf(l.product_id);
     return tokens.every((t) => tokenMatches(t, hay, hayBigrams) || attributeMatches(t, attrHay));
   };
