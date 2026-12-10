@@ -686,7 +686,11 @@ function buildIndex(rows) {
     history.sort((a, b) => new Date(a.scraped_at) - new Date(b.scraped_at));
     let latest = history[history.length - 1];
     // まとめ買いの一覧に載ったまま、1点の価格が前より下がった商品は値下げとして出す。
-    if (latest.price_type === "member" && isBulkListingRow(latest) && !isListedAtListPrice(latest, history)) {
+    // あとで普通の値下げ一覧に移った商品も、まとめ買いの間の値下げを段階に残す。
+    if (
+      (latest.price_type === "member" && isBulkListingRow(latest) && !isListedAtListPrice(latest, history)) ||
+      MARKDOWN_EVENT_TYPES.has(latest.event_type)
+    ) {
       history = asBulkMarkdownHistory(history);
       latest = history[history.length - 1];
     }
@@ -799,9 +803,16 @@ function normalizeListingRow(row) {
   return row;
 }
 
-// まとめ買いの一覧の行(1点の価格が定価欄と同じ)。
+// まとめ買いの一覧の行。GU の会員価格の一覧に、1点の価格が定価欄と同じまま載って
+// いる。値下げ品や UNIQLO の期間限定も定価欄が書き換わって同じ値になることがある
+// ので、会員価格として期間限定に記録された行に限る。
 function isBulkListingRow(row) {
-  return row.list_price != null && row.price >= row.list_price;
+  return (
+    row.price_type === "member" &&
+    LIMITED_EVENT_TYPES.has(row.event_type) &&
+    row.list_price != null &&
+    row.price >= row.list_price
+  );
 }
 
 // まとめ買いの一覧に載ったまま、1点の価格が前より下がった商品(例: ウォームクルー
@@ -818,6 +829,7 @@ function asBulkMarkdownHistory(history) {
     if (isBulkListingRow(row) && row.price < maxSoFar) lowered.add(row);
     maxSoFar = Math.max(maxSoFar, row.price);
   }
+  if (lowered.size === 0) return history;
   // 値下げにした行は、まとめ買いの会員価格・期限(2030/12/31 等)の表示も外す。
   const remap = (row) =>
     lowered.has(row) ? { ...row, event_type: "markdown", price_type: "markdown", limited_price_end_date: null } : row;
@@ -2956,7 +2968,7 @@ async function fetchOlderChangePoints() {
     const fetchPage = (from) =>
       supabase
         .from("price_change_points")
-        .select("product_id, event_type, price, list_price, currency, scraped_at, limited_price_end_date")
+        .select("product_id, event_type, price, list_price, currency, scraped_at, limited_price_end_date, price_type")
         .lt("scraped_at", HISTORY_SINCE)
         .order("product_id", { ascending: true })
         .order("scraped_at", { ascending: true })
