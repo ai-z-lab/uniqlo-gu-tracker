@@ -1,4 +1,4 @@
--- price_change_points: price_events から「価格か区分が直前の行と変わった行」だけを
+-- price_change_points: price_events から「価格・区分・定価欄のどれかが直前の行と変わった行」だけを
 -- 残したビュー。
 --
 -- 画面は表示を速くするため price_events を直近35日分しか読まない。そのため、
@@ -21,10 +21,14 @@ from (
   select
     product_id, event_type, price, list_price, currency, scraped_at,
     lag(price) over w as prev_price,
-    lag(event_type) over w as prev_event_type
+    lag(event_type) over w as prev_event_type,
+    lag(list_price) over w as prev_list_price
   from public.price_events
   window w as (partition by product_id order by scraped_at)
 ) t
-where prev_price is null or prev_price <> price or prev_event_type <> event_type;
+where prev_price is null
+   or prev_price <> price
+   or prev_event_type <> event_type
+   or prev_list_price is distinct from list_price;
 
 grant select on public.price_change_points to anon, authenticated;
