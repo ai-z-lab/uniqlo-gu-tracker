@@ -803,16 +803,15 @@ function originalPriceOf(latest) {
 }
 
 // 履歴から値下げ前の価格を拾う。値下げの行は定価欄も値下げ後の価格になっている
-// ので使わない。期間限定などで定価欄が今の価格より高い行はその定価、値上げの行は
-// その価格を候補にし、いちばん新しい候補を採る。
+// ので使わない。期間限定などで定価欄が今の価格より高い行の定価を候補にし、
+// いちばん新しい候補を採る。値上げの行の価格は使わない(期間限定が終わって
+// 値下げ価格へ戻っただけでも「値上げ」と記録されるため、元の値段とは限らない)。
 function buildHistoricalRegular(rowLists) {
   const best = new Map();
   for (const rows of rowLists) {
     for (const row of rows) {
-      let candidate = null;
-      if (row.list_price != null && row.list_price > row.price) candidate = row.list_price;
-      else if (row.event_type === "price_up") candidate = row.price;
-      if (candidate == null) continue;
+      if (row.list_price == null || !(row.list_price > row.price)) continue;
+      const candidate = row.list_price;
       const cur = best.get(row.product_id);
       if (!cur || row.scraped_at > cur.scraped_at) best.set(row.product_id, { price: candidate, scraped_at: row.scraped_at });
     }
