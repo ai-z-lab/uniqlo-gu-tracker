@@ -675,16 +675,21 @@ function buildIndex(rows) {
   const byProduct = new Map();
   for (const row of rows) {
     if (!byProduct.has(row.product_id)) byProduct.set(row.product_id, []);
-    byProduct.get(row.product_id).push(row);
+    byProduct.get(row.product_id).push(normalizeListingRow(row));
   }
 
   const todayJst = jstDayOf(new Date());
   const lastCrawlDay = lastCrawlDayOf(rows);
 
   const idx = {};
-  for (const history of byProduct.values()) {
+  for (let history of byProduct.values()) {
     history.sort((a, b) => new Date(a.scraped_at) - new Date(b.scraped_at));
-    const latest = history[history.length - 1];
+    let latest = history[history.length - 1];
+    // まとめ買いの一覧に載ったまま、1点の価格が前より下がった商品は値下げとして出す。
+    if (latest.price_type === "member" && isBulkListingRow(latest) && !isListedAtListPrice(latest, history)) {
+      history = asBulkMarkdownHistory(history);
+      latest = history[history.length - 1];
+    }
     const offerOver = isLimitedOfferOver(latest, todayJst);
     const unconfirmed = lastCrawlDay !== null && jstDayOf(latest.scraped_at) < lastCrawlDay;
     // いま買えない商品。期間限定が終了したもの(価格がもう戻っている)と、
@@ -776,6 +781,50 @@ function priceHistoryTextFor({ isMarkdownFamily, isLimitedFamily, stagePoints, p
   // 値下げでも期間限定でもない商品(値上げなど)。価格が実際に動いた時点だけを並べる。
   const points = priceStagePoints(history, null);
   return points.length > 1 ? formatMarkdownStageHistory(points) : null;
+}
+
+// 期間限定の一覧に載っていた行(終了日があり、定価より安い)は、前の周期より高くても
+// 期間限定。巡回は前回の価格より高いと「値上げ」と記録していたため(Issue #124:
+// 前回の会員価格¥1,990 → 今週¥2,490 の4品番が、期間限定にも今日の変動にも出なかった)、
+// その行を期間限定として読み直す。
+function normalizeListingRow(row) {
+  if (
+    row.event_type === "price_up" &&
+    row.limited_price_end_date != null &&
+    row.list_price != null &&
+    row.list_price > row.price
+  ) {
+    return { ...row, event_type: "limited" };
+  }
+  return row;
+}
+
+// まとめ買いの一覧の行(1点の価格が定価欄と同じ)。
+function isBulkListingRow(row) {
+  return row.list_price != null && row.price >= row.list_price;
+}
+
+// まとめ買いの一覧に載ったまま、1点の価格が前より下がった商品(例: ウォームクルー
+// ソックス ¥490 → ¥290、定価欄も¥290に書き換わる)。期間限定ではなく値下げとして
+// 扱う(本人の指示、Issue #124)。前より安くなった行を値下げの行に、それ以外は
+// 値下げ前の価格として段階に数えない。元の値段は、それまでの最高値を使う
+// (通常価格の記録があればそちらを優先する。originalPriceOf)。
+function asBulkMarkdownHistory(history) {
+  const productId = history[0]?.product_id;
+  let maxSoFar = -Infinity;
+  const lowered = new Set();
+  for (const row of fullHistoryOf(history)) {
+    if (row.price < maxSoFar) lowered.add(row);
+    maxSoFar = Math.max(maxSoFar, row.price);
+  }
+  // 値下げにした行は、まとめ買いの会員価格・期限(2030/12/31 等)の表示も外す。
+  const remap = (row) =>
+    lowered.has(row) ? { ...row, event_type: "markdown", price_type: "markdown", limited_price_end_date: null } : row;
+  const older = olderChangePoints.get(productId);
+  if (older) olderChangePoints.set(productId, older.map(remap));
+  const latest = history[history.length - 1];
+  if (!historicalRegular.has(productId) && maxSoFar > latest.price) historicalRegular.set(productId, maxSoFar);
+  return history.map(remap);
 }
 
 // 定価のまま一覧に載っている商品か。値下げ品はサイトの「定価」欄自体が値下げ後の
@@ -2919,7 +2968,7 @@ async function fetchOlderChangePoints() {
         if (error) throw error;
         for (const r of data) {
           if (!map.has(r.product_id)) map.set(r.product_id, []);
-          map.get(r.product_id).push(r);
+          map.get(r.product_id).push(normalizeListingRow(r));
         }
         if (data.length < PAGE_SIZE) {
           done = true;
