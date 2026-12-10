@@ -8,6 +8,11 @@
 --   (商品名・URL などが要る)
 -- そのため、終了日の変化も「変わった行」に数え、商品の情報の列を後ろに足す。
 -- 列は末尾に足すだけなので create or replace で置き換えられる。
+--
+-- また、変わらない行が続いた区間の「最後の行」も残す。期間限定の終了日が
+-- 読めなかった周期は、最後に確認できた日を終わりとして表示するため
+-- (10/1〜10/5 と毎日確認した周期が、最初の行だけだと 10/1〜10/2 に見える)。
+-- 最後の行は直前と同じ値なので、段階・最高値・定価の判定は変わらない。
 
 create or replace view public.price_change_points
 with (security_invoker = true) as
@@ -20,7 +25,11 @@ from (
     lag(price) over w as prev_price,
     lag(event_type) over w as prev_event_type,
     lag(list_price) over w as prev_list_price,
-    lag(limited_price_end_date) over w as prev_end_date
+    lag(limited_price_end_date) over w as prev_end_date,
+    lead(price) over w as next_price,
+    lead(event_type) over w as next_event_type,
+    lead(list_price) over w as next_list_price,
+    lead(limited_price_end_date) over w as next_end_date
   from public.price_events
   window w as (partition by product_id order by scraped_at)
 ) t
@@ -28,6 +37,11 @@ where prev_price is null
    or prev_price <> price
    or prev_event_type <> event_type
    or prev_list_price is distinct from list_price
-   or prev_end_date is distinct from limited_price_end_date;
+   or prev_end_date is distinct from limited_price_end_date
+   or next_price is null
+   or next_price <> price
+   or next_event_type <> event_type
+   or next_list_price is distinct from list_price
+   or next_end_date is distinct from limited_price_end_date;
 
 grant select on public.price_change_points to anon, authenticated;

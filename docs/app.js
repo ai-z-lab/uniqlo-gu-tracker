@@ -173,7 +173,8 @@ let index = null; // brand -> gender -> event_type -> category -> [{ latest, his
 // 載る前の商品の価格を毎朝記録している(regular_prices 表)。UNIQLO は値下げした日から
 // 定価欄も書き換えてしまうので、元の価格を出せるのはこの記録があるときだけ。
 let regularPrices = new Map();
-// 35日の窓より前の「価格か区分が変わった行」(price_change_points ビュー)。
+// 35日の窓より前の「価格・区分などが変わった行と、変わらない区間の最後の行」
+// (price_change_points ビュー)。
 // product_id -> 古い順の配列。値下げの段階と元の値段を、窓の外の履歴まで含めて
 // 出すために使う(Issue #121)。読めないときは空のまま、窓の中だけで計算する。
 let olderChangePoints = new Map();
