@@ -173,6 +173,13 @@ let index = null; // brand -> gender -> event_type -> category -> [{ latest, his
 // 載る前の商品の価格を毎朝記録している(regular_prices 表)。UNIQLO は値下げした日から
 // 定価欄も書き換えてしまうので、元の価格を出せるのはこの記録があるときだけ。
 let regularPrices = new Map();
+// 35日の窓より前の「価格か区分が変わった行」(price_change_points ビュー)。
+// product_id -> 古い順の配列。値下げの段階と元の値段を、窓の外の履歴まで含めて
+// 出すために使う(Issue #121)。読めないときは空のまま、窓の中だけで計算する。
+let olderChangePoints = new Map();
+// 履歴から分かる値下げ前の価格(product_id -> 円)。期間限定の行の定価欄、値上げ後の
+// 価格のうち、いちばん新しいもの。regular_prices に記録が無い商品の補い。
+let historicalRegular = new Map();
 // 感謝祭など「公式が先行公開している、まだ始まっていない価格」。docs/preview.json から読む。
 let previewData = null;
 // 商品名に入っているコラボ先ブランド名(product_lines で拾えない商品の補助)。
@@ -278,7 +285,9 @@ function priceStagePoints(history, eventTypes) {
 const MARKDOWN_SEQUENCE_TYPES = new Set([...MARKDOWN_EVENT_TYPES, "price_up"]);
 
 function markdownStagePoints(history) {
-  const points = priceStagePoints(history, MARKDOWN_SEQUENCE_TYPES);
+  // 窓より前の段階も数える。古い行は窓の行より必ず前なので、先頭に足すだけでよい。
+  const older = olderChangePoints.get(history[0]?.product_id);
+  const points = priceStagePoints(older ? older.concat(history) : history, MARKDOWN_SEQUENCE_TYPES);
   let start = 0;
   for (let i = 1; i < points.length; i++) {
     if (points[i].price > points[i - 1].price) start = i;
@@ -787,7 +796,30 @@ function sectionLabelOf(e) {
 function originalPriceOf(latest) {
   if (latest.list_price != null && latest.list_price > latest.price) return latest.list_price;
   const regular = regularPrices.get(latest.product_id);
-  return regular != null && regular > latest.price ? regular : null;
+  if (regular != null && regular > latest.price) return regular;
+  // 記録が無い商品は、履歴に残る値下げ前の価格で補う(期間限定時の定価欄など)。
+  const fromHistory = historicalRegular.get(latest.product_id);
+  return fromHistory != null && fromHistory > latest.price ? fromHistory : null;
+}
+
+// 履歴から値下げ前の価格を拾う。値下げの行は定価欄も値下げ後の価格になっている
+// ので使わない。期間限定などで定価欄が今の価格より高い行はその定価、値上げの行は
+// その価格を候補にし、いちばん新しい候補を採る。
+function buildHistoricalRegular(rowLists) {
+  const best = new Map();
+  for (const rows of rowLists) {
+    for (const row of rows) {
+      let candidate = null;
+      if (row.list_price != null && row.list_price > row.price) candidate = row.list_price;
+      else if (row.event_type === "price_up") candidate = row.price;
+      if (candidate == null) continue;
+      const cur = best.get(row.product_id);
+      if (!cur || row.scraped_at > cur.scraped_at) best.set(row.product_id, { price: candidate, scraped_at: row.scraped_at });
+    }
+  }
+  const map = new Map();
+  for (const [id, v] of best) map.set(id, v.price);
+  return map;
 }
 
 // 公式の画像ホスト(uniqlo.com / gu-global.com)の https のURLだけを使う。
@@ -2855,9 +2887,48 @@ const PAGE_SIZE = 1000;
 const HISTORY_WINDOW_DAYS = 35;
 // 窓を広げすぎた時の保険。ここに達したら、黙って切り捨てず気づけるようにする。
 const MAX_ROWS = 80000;
+// 窓の境目。price_events(窓の中)と price_change_points(窓より前)で同じ値を使い、
+// 重なりも抜けも出さない。
+const HISTORY_SINCE = new Date(Date.now() - HISTORY_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+
+// 窓より前の変化点を読む。ビューがまだ無い・読めないときは空にして、窓の中だけの
+// 計算に戻す(段階が少なく出るだけで、一覧は止めない)。
+async function fetchOlderChangePoints() {
+  const map = new Map();
+  try {
+    const fetchPage = (from) =>
+      supabase
+        .from("price_change_points")
+        .select("product_id, event_type, price, list_price, currency, scraped_at")
+        .lt("scraped_at", HISTORY_SINCE)
+        .order("product_id", { ascending: true })
+        .order("scraped_at", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+    const PARALLEL = 4;
+    let done = false;
+    for (let from = 0; !done && from < 100000; from += PAGE_SIZE * PARALLEL) {
+      const results = await Promise.all(Array.from({ length: PARALLEL }, (_, i) => fetchPage(from + i * PAGE_SIZE)));
+      for (const { data, error } of results) {
+        if (error) throw error;
+        for (const r of data) {
+          if (!map.has(r.product_id)) map.set(r.product_id, []);
+          map.get(r.product_id).push(r);
+        }
+        if (data.length < PAGE_SIZE) {
+          done = true;
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("price_change_points を読めませんでした(値下げの段階は直近の範囲だけで数えます):", err?.message ?? err);
+    return new Map();
+  }
+  return map;
+}
 
 async function fetchPriceEvents() {
-  const since = new Date(Date.now() - HISTORY_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const since = HISTORY_SINCE;
   const rows = [];
   const fetchPage = (from) =>
     supabase
@@ -3066,6 +3137,7 @@ async function main() {
   const regularPromise = fetchRegularPrices();
   const linesPromise = fetchProductLines();
   const previewPromise = fetchPreview();
+  const olderPromise = fetchOlderChangePoints();
   const { rows: data, error } = await fetchPriceEvents();
 
   if (error) {
@@ -3081,6 +3153,8 @@ async function main() {
   }
 
   regularPrices = await regularPromise;
+  olderChangePoints = await olderPromise;
+  historicalRegular = buildHistoricalRegular([data, ...olderChangePoints.values()]);
   productLines = await linesPromise;
   productFlags = await flagsPromise;
   previewData = await previewPromise;
