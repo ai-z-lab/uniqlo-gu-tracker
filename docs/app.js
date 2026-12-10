@@ -796,8 +796,9 @@ function sectionLabelOf(e) {
 function originalPriceOf(latest) {
   if (latest.list_price != null && latest.list_price > latest.price) return latest.list_price;
   const regular = regularPrices.get(latest.product_id);
-  if (regular != null && regular > latest.price) return regular;
-  // 記録が無い商品は、履歴に残る値下げ前の価格で補う(期間限定時の定価欄など)。
+  if (regular != null) return regular > latest.price ? regular : null;
+  // 記録が無い商品だけ、履歴に残る値下げ前の価格で補う(期間限定時の定価欄など)。
+  // 記録がある商品は、記録のほうが新しい通常価格なので履歴で上書きしない。
   const fromHistory = historicalRegular.get(latest.product_id);
   return fromHistory != null && fromHistory > latest.price ? fromHistory : null;
 }
