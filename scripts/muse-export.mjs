@@ -8,8 +8,8 @@ export const EXPORT_BUCKET = 'muse-export';
 export const EXPORT_VERSION = 1;
 
 // 公開ページ(docs/app.js)と同じ数え方で「何段階目」「期間限定何回目」を出す。
-// 公開ページは直近35日の記録で数えているので、ここも同じ窓で数える。
-export const STAGE_WINDOW_DAYS = 35;
+// 以前は直近35日の記録だけで数えていたため、それより前の値下げが数に入らなかった
+// (Issue #121)。公開ページも全履歴で数えるようにしたので、ここも全履歴で数える。
 
 const MARKDOWN_EVENT_TYPES = new Set(['first_markdown', 'markdown']);
 const LIMITED_EVENT_TYPES = new Set(['first_limited', 'limited']);
@@ -137,7 +137,6 @@ function byTime(a, b) {
 // 戻り値: { uniqlo: {...}, gu: {...} } — そのまま JSON にして置く。
 export function buildMuseExport(rows, extras = {}, now = new Date()) {
   const { lines = new Map(), flags = new Map(), attributes = new Map() } = extras;
-  const stageSince = new Date(now.getTime() - STAGE_WINDOW_DAYS * 24 * 3600 * 1000).toISOString();
   const byProduct = new Map();
   for (const row of rows) {
     if (!row?.product_id) continue;
@@ -151,7 +150,6 @@ export function buildMuseExport(rows, extras = {}, now = new Date()) {
     const latest = history[history.length - 1];
     const brand = latest.brand;
     if (brand !== 'uniqlo' && brand !== 'gu') continue;
-    const recent = history.filter((r) => String(r.scraped_at) >= stageSince);
     const attr = attributes.get(productId);
     brands[brand] ??= [];
     brands[brand].push({
@@ -169,7 +167,7 @@ export function buildMuseExport(rows, extras = {}, now = new Date()) {
       last_seen: jstMinute(latest.scraped_at),
       current: {
         ...changeOf(latest),
-        stage: recent.length > 0 ? stageLabel(recent) : null,
+        stage: stageLabel(history),
       },
       changes: changePoints(history),
     });
