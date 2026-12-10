@@ -1350,16 +1350,19 @@ async function mapWithConcurrency(items, limit, worker) {
 // 記録するのは「これまで記録したどの価格・定価よりも高く、かつ値引きされていない」
 // ときだけ(price_up)。期間限定が終わって元の価格に戻っただけの商品は、定価以下
 // なので記録しない。
-const REVISIT_WINDOW_DAYS = 60;
-
+//
+// 以前は直近60日に記録した商品だけを見ていたが、去年のモデルのように長く一覧から
+// 外れていた商品も対象にするため、期間で区切らず全履歴を見る。毎回の行をそのまま
+// 読むと量が増え続けるので、価格・区分・定価欄・終了日が変わった行だけを持つ
+// price_change_points ビュー(migration 0015/0016)から読む。最高値と定価の判定は
+// 変わった行だけで同じ結果になる。
 async function revisitKnownProducts(productRunState) {
-  const since = new Date(Date.now() - REVISIT_WINDOW_DAYS * 864e5).toISOString();
   const known = new Map(); // product_id -> { latest, maxPrice }
   for (let from = 0; from < 200000; from += 1000) {
     const { data, error } = await supabase
-      .from('price_events')
+      .from('price_change_points')
       .select('product_id, product_name, brand, gender, category, url, price, list_price, scraped_at')
-      .gte('scraped_at', since)
+      .order('product_id', { ascending: true })
       .order('scraped_at', { ascending: true })
       .range(from, from + 999);
     if (error) throw error;

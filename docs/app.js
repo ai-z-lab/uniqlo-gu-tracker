@@ -262,6 +262,14 @@ const LIMITED_EVENT_TYPES = new Set(["first_limited", "limited"]);
 // here. Rows outside `eventTypes` are skipped rather than breaking the
 // sequence, so an observation of a different kind in the middle doesn't split
 // one run of markdowns into two.
+// 35日の窓の前の変化点を足した、商品の全履歴。段階・期間限定の回数・定価のままの
+// 判定など、「これまでに何があったか」を数える処理はこちらを使う(窓は読み込みを
+// 軽くするためだけのもので、去年のモデルの値下げも数え漏らさないため)。
+function fullHistoryOf(history) {
+  const older = olderChangePoints.get(history[0]?.product_id);
+  return older ? older.concat(history) : history;
+}
+
 function priceStagePoints(history, eventTypes) {
   const points = [];
   for (const row of history) {
@@ -285,9 +293,7 @@ function priceStagePoints(history, eventTypes) {
 const MARKDOWN_SEQUENCE_TYPES = new Set([...MARKDOWN_EVENT_TYPES, "price_up"]);
 
 function markdownStagePoints(history) {
-  // 窓より前の段階も数える。古い行は窓の行より必ず前なので、先頭に足すだけでよい。
-  const older = olderChangePoints.get(history[0]?.product_id);
-  const points = priceStagePoints(older ? older.concat(history) : history, MARKDOWN_SEQUENCE_TYPES);
+  const points = priceStagePoints(fullHistoryOf(history), MARKDOWN_SEQUENCE_TYPES);
   let start = 0;
   for (let i = 1; i < points.length; i++) {
     if (points[i].price > points[i - 1].price) start = i;
@@ -369,7 +375,7 @@ function markdownStageSteps(points) {
 // 'first_limited'/'limited') — history is sorted ascending, so the first
 // matching row is the earliest.
 function firstLimitedSeenDate(history) {
-  for (const row of history) {
+  for (const row of fullHistoryOf(history)) {
     if (LIMITED_EVENT_TYPES.has(row.event_type)) return row.scraped_at;
   }
   return null;
@@ -390,7 +396,7 @@ function isSamePeriod(period, row) {
 
 function limitedPeriods(history) {
   const periods = [];
-  for (const row of history) {
+  for (const row of fullHistoryOf(history)) {
     if (!LIMITED_EVENT_TYPES.has(row.event_type)) continue;
     const current = periods[periods.length - 1];
     if (current && isSamePeriod(current, row)) {
@@ -780,7 +786,7 @@ function priceHistoryTextFor({ isMarkdownFamily, isLimitedFamily, stagePoints, p
 function isListedAtListPrice(latest, history = []) {
   if (latest.list_price == null || latest.price < latest.list_price) return false;
   if (!(MARKDOWN_EVENT_TYPES.has(latest.event_type) || LIMITED_EVENT_TYPES.has(latest.event_type))) return false;
-  return !history.some((row) => row.price > latest.price);
+  return !fullHistoryOf(history).some((row) => row.price > latest.price);
 }
 
 // セクション名はブランドで変えることがある。GU の期間限定はほぼ全てアプリ会員価格
@@ -2899,7 +2905,7 @@ async function fetchOlderChangePoints() {
     const fetchPage = (from) =>
       supabase
         .from("price_change_points")
-        .select("product_id, event_type, price, list_price, currency, scraped_at")
+        .select("product_id, event_type, price, list_price, currency, scraped_at, limited_price_end_date")
         .lt("scraped_at", HISTORY_SINCE)
         .order("product_id", { ascending: true })
         .order("scraped_at", { ascending: true })
