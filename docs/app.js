@@ -814,7 +814,8 @@ function asBulkMarkdownHistory(history) {
   let maxSoFar = -Infinity;
   const lowered = new Set();
   for (const row of fullHistoryOf(history)) {
-    if (row.price < maxSoFar) lowered.add(row);
+    // 定価欄より安い行は、その時の本物の期間限定・会員価格。値下げに読み替えない。
+    if (isBulkListingRow(row) && row.price < maxSoFar) lowered.add(row);
     maxSoFar = Math.max(maxSoFar, row.price);
   }
   // 値下げにした行は、まとめ買いの会員価格・期限(2030/12/31 等)の表示も外す。
