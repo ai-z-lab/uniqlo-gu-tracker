@@ -101,8 +101,14 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // "genuinely just released" — it only means "first time this tracker
 // happened to detect it". 'first_markdown'/'first_limited' name that
 // honestly, split by which listing page it was first found on.
+//
+// 期間限定の一覧で見つけた商品は、前回の価格より高くても期間限定のまま。期間限定は
+// 毎週入れ替わるので、前の周期の価格(例: 会員価格¥1,990)より今週(¥2,490)が高い
+// のは値上げではない。以前は「値上げ」と記録し、期間限定にも今日の変動にも出て
+// いなかった(Issue #124)。
 function classifyEventType({ isNewProduct, previousPrice, currentPrice, listingType }) {
   if (isNewProduct) return listingType === 'limited' ? 'first_limited' : 'first_markdown';
+  if (listingType === 'limited') return 'limited';
   if (previousPrice != null && currentPrice > previousPrice) return 'price_up';
   return listingType === 'limited' ? 'limited' : 'markdown';
 }
