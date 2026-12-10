@@ -1,142 +1,203 @@
 {
   "brand": "uniqlo",
-  "source": "チラシ 26fw_flyer_1204_chirashi.pdf（Museが画像から読み取り）",
-  "checked": "2026-12-03",
-  "period": "12/4(金)〜12/10(木)",
-  "until": "2026-12-10",
-  "note": "チラシ(12/4〜12/10)に期間限定の表示がある商品のみ収録。通常価格は2026-12-03に公式商品ページで確認。前回との比較：18品すべて前回期間限定価格と同額で、実質値上げなし。（2026-12-10訂正：メンズ メリノタートルネックセーター（E486066、期間限定2,990円／通常3,990円、12/4〜12/10）が初回収録から漏れていたため追加収録）",
+  "source": "チラシ 26fw_flyer_1211_chirashi.pdf（Museが画像から読み取り）",
+  "checked": "2026-12-10",
+  "period": "12/11(金)〜12/17(木)（一部商品は12/24(木)まで）",
+  "until": "2026-12-17",
+  "note": "チラシ(12/11〜12/17、一部商品は12/24まで)に期間限定の表示がある商品のみ収録。通常価格は2026-12-10に公式商品ページ・公式検索結果で確認。前回（12/4〜12/10）との比較：同一商品で前回より高い期間限定価格になったものはなく、実質値上げなし。",
   "items": [
     {
-      "name": "ヒートテックT・レギンス/タイツ",
-      "price": 990,
-      "normal": 1290,
+      "name": "極暖ヒートテックカシミヤブレンドT (UNIQLO:C)",
+      "price": 1990,
+      "normal": 2490,
       "scope": "一部期間限定価格対象外の商品あり",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF"
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E6%A5%B5%E6%9A%96%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF%E3%82%AB%E3%82%B7%E3%83%9F%E3%83%A4%E3%83%96%E3%83%AC%E3%83%B3%E3%83%89"
     },
     {
-      "name": "ヒートテックロングルームソックス",
-      "price": 790,
-      "normal": 990,
-      "gender": "women",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF%E3%83%AD%E3%83%B3%E3%82%B0%E3%83%AB%E3%83%BC%E3%83%A0%E3%82%BD%E3%83%83%E3%82%AF%E3%82%B9"
+      "name": "極暖ヒートテックカシミヤブレンドレギンス・タイツ",
+      "price": 1990,
+      "normal": 2490,
+      "scope": "一部期間限定価格対象外の商品あり",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E6%A5%B5%E6%9A%96%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF%E3%82%AB%E3%82%B7%E3%83%9F%E3%83%A4%E3%83%96%E3%83%AC%E3%83%B3%E3%83%89"
     },
     {
-      "name": "パフテックジャケット",
+      "name": "超極暖ヒートテックT・レギンス/タイツ",
+      "price": 1990,
+      "normal": 2990,
+      "until": "2026-12-24",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E8%B6%85%E6%A5%B5%E6%9A%96%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF"
+    },
+    {
+      "name": "ヒートテックライニンググローブ",
+      "price": 1290,
+      "normal": 1990,
+      "until": "2026-12-24",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF%E3%83%A9%E3%82%A4%E3%83%8B%E3%83%B3%E3%82%B0%E3%82%B0%E3%83%AD%E3%83%BC%E3%83%96"
+    },
+    {
+      "name": "ヒートテックマフラー",
+      "price": 990,
+      "normal": 1990,
+      "until": "2026-12-24",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF%E3%83%9E%E3%83%95%E3%83%A9%E3%83%BC"
+    },
+    {
+      "name": "ヒートテックビーニー",
+      "price": 990,
+      "normal": 1500,
+      "until": "2026-12-24",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF%E3%83%93%E3%83%BC%E3%83%8B%E3%83%BC"
+    },
+    {
+      "name": "パフテックコンパクトベスト",
+      "price": 3990,
+      "normal": 4990,
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%91%E3%83%95%E3%83%86%E3%83%83%E3%82%AF%E3%82%B3%E3%83%B3%E3%83%91%E3%82%AF%E3%83%88%E3%83%99%E3%82%B9%E3%83%88"
+    },
+    {
+      "name": "パフテックパーカ",
       "price": 5990,
-      "normal": 6990,
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%91%E3%83%95%E3%83%86%E3%83%83%E3%82%AF%E3%82%B8%E3%83%A3%E3%82%B1%E3%83%83%E3%83%88"
+      "normal": 7990,
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%91%E3%83%95%E3%83%86%E3%83%83%E3%82%AF%E3%83%91%E3%83%BC%E3%82%AB"
     },
     {
-      "name": "シームレスダウンパーカ",
+      "name": "ハイブリッドダウンパーカ",
       "price": 12900,
       "normal": 14900,
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B7%E3%83%BC%E3%83%A0%E3%83%AC%E3%82%B9%E3%83%80%E3%82%A6%E3%83%B3%E3%83%91%E3%83%BC%E3%82%AB"
+      "gender": "men",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%8F%E3%82%A4%E3%83%96%E3%83%AA%E3%83%83%E3%83%89%E3%83%80%E3%82%A6%E3%83%B3%E3%83%91%E3%83%BC%E3%82%AB"
     },
     {
-      "name": "ウォームボアスウェットパンツ",
+      "name": "メリノリブタートルネックセーター",
       "price": 2990,
       "normal": 3990,
-      "scope": "ウィメンズ ウォームボアスウェットワイドパンツは期間限定価格対象外",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%A6%E3%82%A9%E3%83%BC%E3%83%A0%E3%83%9C%E3%82%A2%E3%82%B9%E3%82%A6%E3%82%A7%E3%83%83%E3%83%88%E3%83%91%E3%83%B3%E3%83%84"
+      "gender": "women",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%A1%E3%83%AA%E3%83%8E%E3%83%AA%E3%83%96%E3%82%BF%E3%83%BC%E3%83%88%E3%83%AB%E3%83%8D%E3%83%83%E3%82%AF%E3%82%BB%E3%83%BC%E3%82%BF%E3%83%BC"
     },
     {
-      "name": "ウォームスマートパンツ",
+      "name": "スムースコットンフルジップカーディガン",
+      "price": 2990,
+      "normal": 3990,
+      "gender": "women",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B9%E3%83%A0%E3%83%BC%E3%82%B9%E3%82%B3%E3%83%83%E3%83%88%E3%83%B3%E3%83%95%E3%83%AB%E3%82%B8%E3%83%83%E3%83%97%E3%82%AB%E3%83%BC%E3%83%87%E3%82%A3%E3%82%AC%E3%83%B3"
+    },
+    {
+      "name": "メリノブレンドシャツカラーカーディガン (UNIQLO:C)",
       "price": 3990,
       "normal": 4990,
       "gender": "men",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%A6%E3%82%A9%E3%83%BC%E3%83%A0%E3%82%B9%E3%83%9E%E3%83%BC%E3%83%88%E3%83%91%E3%83%B3%E3%83%84"
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%A1%E3%83%AA%E3%83%8E%E3%83%96%E3%83%AC%E3%83%B3%E3%83%89%E3%82%B7%E3%83%A3%E3%83%84%E3%82%AB%E3%83%A9%E3%83%BC%E3%82%AB%E3%83%BC%E3%83%87%E3%82%A3%E3%82%AC%E3%83%B3"
     },
     {
-      "name": "ブラッシュドジャージーワイドパンツ",
-      "price": 3990,
-      "normal": 4990,
-      "gender": "women",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%96%E3%83%A9%E3%83%83%E3%82%B7%E3%83%A5%E3%83%89%E3%82%B8%E3%83%A3%E3%83%BC%E3%82%B8%E3%83%BC%E3%83%AF%E3%82%A4%E3%83%89%E3%83%91%E3%83%B3%E3%83%84"
+      "name": "カシミヤクルーネックセーター",
+      "price": 9990,
+      "normal": 10900,
+      "scope": "一部期間限定価格対象外の商品あり",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%AB%E3%82%B7%E3%83%9F%E3%83%A4%E3%82%AF%E3%83%AB%E3%83%BC%E3%83%8D%E3%83%83%E3%82%AF%E3%82%BB%E3%83%BC%E3%82%BF%E3%83%BC"
     },
     {
-      "name": "スフレヤーンクルーネックセーター(長袖)",
-      "price": 2990,
-      "normal": 3990,
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B9%E3%83%95%E3%83%AC%E3%83%A4%E3%83%BC%E3%83%B3%E3%82%AF%E3%83%AB%E3%83%BC%E3%83%8D%E3%83%83%E3%82%AF%E3%82%BB%E3%83%BC%E3%82%BF%E3%83%BC"
-    },
-    {
-      "name": "メリノカーディガン・セーター(長袖)",
-      "price": 2990,
-      "normal": 3990,
-      "scope": "ウィメンズ メリノリブタートルネックセーターは期間限定価格対象外",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%A1%E3%83%AA%E3%83%8E%E3%82%AB%E3%83%BC%E3%83%87%E3%82%A3%E3%82%AC%E3%83%B3%20%E3%82%BB%E3%83%BC%E3%82%BF%E3%83%BC"
-    },
-    {
-      "name": "KIDS ヒートテックT・タイツ",
-      "price": 790,
-      "normal": 990,
-      "scope": "サイズ110〜160cm",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF%20%E3%82%AD%E3%83%83%E3%82%BA"
-    },
-    {
-      "name": "KIDS ボアスウェットパンツ",
+      "name": "ソフトニットフリースT",
       "price": 1290,
       "normal": 1990,
-      "scope": "サイズ110〜160cm",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%9C%E3%82%A2%E3%82%B9%E3%82%A6%E3%82%A7%E3%83%83%E3%83%88%E3%83%91%E3%83%B3%E3%83%84%20%E3%82%AD%E3%83%83%E3%82%BA"
+      "scope": "ウィメンズ ソフトニットフリースハイネックT、メンズ ソフトニットフリースモックネックTのみが期間限定価格対象となります",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%BD%E3%83%95%E3%83%88%E3%83%8B%E3%83%83%E3%83%88%E3%83%95%E3%83%AA%E3%83%BC%E3%82%B9T"
     },
     {
-      "name": "キルトパジャマ(長袖)",
+      "name": "スウェットシャツ",
+      "price": 2990,
+      "normal": 3990,
+      "gender": "men",
+      "scope": "UNIQLO:C オーバーサイズスウェットシャツは期間限定価格対象外となります",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B9%E3%82%A6%E3%82%A7%E3%83%83%E3%83%88%E3%82%B7%E3%83%A3%E3%83%84"
+    },
+    {
+      "name": "カウズ ユニバース スウェットシャツ",
+      "price": 2990,
+      "normal": 3990,
+      "gender": "men",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%AB%E3%82%A6%E3%82%BA%20%E3%83%A6%E3%83%8B%E3%83%90%E3%83%BC%E3%82%B9%20%E3%82%B9%E3%82%A6%E3%82%A7%E3%83%83%E3%83%88%E3%82%B7%E3%83%A3%E3%83%84"
+    },
+    {
+      "name": "KIDS 極暖ヒートテックコットンT・タイツ",
+      "price": 990,
+      "normal": 1290,
+      "scope": "サイズ110〜160cm",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E6%A5%B5%E6%9A%96%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF%E3%82%B3%E3%83%83%E3%83%88%E3%83%B3%20%E3%82%AD%E3%83%83%E3%82%BA"
+    },
+    {
+      "name": "KIDS ヒートテックソックス2足組",
+      "price": 590,
+      "normal": 790,
+      "scope": "サイズ16〜20cm・20〜24cm",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF%E3%82%BD%E3%83%83%E3%82%AF%E3%82%B9%20%E3%82%AD%E3%83%83%E3%82%BA"
+    },
+    {
+      "name": "KIDS ウォームイージーパンツ",
       "price": 1990,
       "normal": 2490,
-      "scope": "おさるのジョージ・くまのがっこう柄、サイズ80〜110cm",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%AD%E3%83%AB%E3%83%88%E3%83%91%E3%82%B8%E3%83%A3%E3%83%9E%20%E3%83%99%E3%83%93%E3%83%BC"
+      "scope": "サイズ110〜160cm",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%A6%E3%82%A9%E3%83%BC%E3%83%A0%E3%82%A4%E3%83%BC%E3%82%B8%E3%83%BC%E3%83%91%E3%83%B3%E3%83%84%20%E3%82%AD%E3%83%83%E3%82%BA"
     },
     {
-      "name": "スウェットフルジップパーカ",
+      "name": "KIDS 超極暖ヒートテックT・タイツ",
+      "price": 1290,
+      "normal": 1990,
+      "scope": "サイズ110〜160cm",
+      "until": "2026-12-24",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E8%B6%85%E6%A5%B5%E6%9A%96%E3%83%92%E3%83%BC%E3%83%88%E3%83%86%E3%83%83%E3%82%AF%20%E3%82%AD%E3%83%83%E3%82%BA"
+    },
+    {
+      "name": "KIDS ソフトニットフリースT",
+      "price": 990,
+      "normal": 1500,
+      "scope": "サイズ110〜160cm",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%BD%E3%83%95%E3%83%88%E3%83%8B%E3%83%83%E3%83%88%E3%83%95%E3%83%AA%E3%83%BC%E3%82%B9T%20%E3%82%AD%E3%83%83%E3%82%BA"
+    },
+    {
+      "name": "サロペット",
+      "price": 1290,
+      "normal": 1990,
+      "scope": "サイズ60〜80cm（ベビーキルトカバーオールは期間限定価格対象外となります）",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B5%E3%83%AD%E3%83%9A%E3%83%83%E3%83%88%20%E3%83%99%E3%83%93%E3%83%BC"
+    },
+    {
+      "name": "エアリズムシームレスショーツ（2枚）",
+      "price": 990,
+      "normal": 1180,
+      "gender": "women",
+      "scope": "1枚590円の商品を2枚で990円（3枚目以降は1枚490円）",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%A8%E3%82%A2%E3%83%AA%E3%82%BA%E3%83%A0%E3%82%B7%E3%83%BC%E3%83%A0%E3%83%AC%E3%82%B9%E3%82%B7%E3%83%A7%E3%83%BC%E3%83%84"
+    },
+    {
+      "name": "エアリズムボクサーブリーフ",
+      "price": 990,
+      "normal": 1290,
+      "gender": "men",
+      "scope": "エアリズムシームレスボクサーブリーフは期間限定価格対象外となります",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%A8%E3%82%A2%E3%83%AA%E3%82%BA%E3%83%A0%E3%83%9C%E3%82%AF%E3%82%B5%E3%83%BC%E3%83%96%E3%83%AA%E3%83%BC%E3%83%95"
+    },
+    {
+      "name": "ブラッシュドジャージーバレルレッグパンツ",
+      "price": 3990,
+      "normal": 4990,
+      "gender": "women",
+      "scope": "ブラッシュドジャージーワイドパンツは期間限定価格対象外となります",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%96%E3%83%A9%E3%83%83%E3%82%B7%E3%83%A5%E3%83%89%E3%82%B8%E3%83%A3%E3%83%BC%E3%82%B8%E3%83%BC%E3%83%90%E3%83%AC%E3%83%AB%E3%83%AC%E3%83%83%E3%82%B0%E3%83%91%E3%83%B3%E3%83%84"
+    },
+    {
+      "name": "バギーバレルレッグジーンズ",
+      "price": 3990,
+      "normal": 4990,
+      "gender": "women",
+      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%90%E3%82%AE%E3%83%BC%E3%83%90%E3%83%AC%E3%83%AB%E3%83%AC%E3%83%83%E3%82%B0%E3%82%B8%E3%83%BC%E3%83%B3%E3%82%BA"
+    },
+    {
+      "name": "バレルレッグジーンズ (UNIQLO:C)",
       "price": 3990,
       "normal": 4990,
       "gender": "men",
-      "scope": "UNIQLO:C スウェットオーバーサイズフルジップパーカは期間限定価格対象外",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B9%E3%82%A6%E3%82%A7%E3%83%83%E3%83%88%E3%83%95%E3%83%AB%E3%82%B8%E3%83%83%E3%83%97%E3%83%91%E3%83%BC%E3%82%AB"
-    },
-    {
-      "name": "フランネルシャツ",
-      "price": 2990,
-      "normal": 3990,
-      "gender": "men",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%95%E3%83%A9%E3%83%B3%E3%83%8D%E3%83%AB%E3%82%B7%E3%83%A3%E3%83%84"
-    },
-    {
-      "name": "フランネルシャツ (JW ANDERSON)",
-      "price": 2990,
-      "normal": 3990,
-      "gender": "men",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=JW%20ANDERSON%20%E3%83%95%E3%83%A9%E3%83%B3%E3%83%8D%E3%83%AB%E3%82%B7%E3%83%A3%E3%83%84"
-    },
-    {
-      "name": "ソフトタッチクルーネックT",
-      "price": 1290,
-      "normal": 1990,
-      "gender": "men",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%BD%E3%83%95%E3%83%88%E3%82%BF%E3%83%83%E3%83%81%E3%82%AF%E3%83%AB%E3%83%BC%E3%83%8D%E3%83%83%E3%82%AFT"
-    },
-    {
-      "name": "フーデッドリブT",
-      "price": 1290,
-      "normal": 1990,
-      "gender": "women",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%95%E3%83%BC%E3%83%87%E3%83%83%E3%83%89%E3%83%AA%E3%83%96T"
-    },
-    {
-      "name": "ワイヤレスブラ(3Dホールド)",
-      "price": 1990,
-      "normal": 2490,
-      "gender": "women",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%AF%E3%82%A4%E3%83%A4%E3%83%AC%E3%82%B9%E3%83%96%E3%83%A9"
-    },
-    {
-      "name": "メリノタートルネックセーター",
-      "price": 2990,
-      "normal": 3990,
-      "gender": "men",
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%83%A1%E3%83%AA%E3%83%8E%E3%82%BF%E3%83%BC%E3%83%88%E3%83%AB%E3%83%8D%E3%83%83%E3%82%AF%E3%82%BB%E3%83%BC%E3%82%BF%E3%83%BC"
+      "url": "https://www.uniqlo.com/jp/ja/search?q=UNIQLO%3AC%20%E3%83%90%E3%83%AC%E3%83%AB%E3%83%AC%E3%83%83%E3%82%B0%E3%82%B8%E3%83%BC%E3%83%B3%E3%82%BA"
     }
   ],
-  "title": "チラシ先読み（12/4〜12/10 期間限定）"
+  "title": "チラシ先読み（12/11〜12/17 期間限定）"
 }
