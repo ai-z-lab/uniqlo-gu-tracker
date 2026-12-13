@@ -3429,6 +3429,46 @@ async function probeNewsPages(browser) {
   await context.close();
 }
 
+// 発売日のお知らせ診断その2。JSON・RSSで読める先の中身を出す。
+// 実行: debug_url に news-probe2
+const NEWS_PROBE2_TOKEN = 'news-probe2';
+async function probeNewsSources2(browser) {
+  const context = await browser.newContext({ userAgent: USER_AGENT, locale: 'ja-JP' });
+  const page = await context.newPage();
+  const show = async (url, n = 3000) => {
+    console.log(`::group::news-probe2 ${url}`);
+    try {
+      const res = await context.request.get(url, { headers: { 'Accept-Language': 'ja-JP' }, timeout: 30_000 });
+      const text = await res.text();
+      console.log(`status ${res.status()} len ${text.length}`);
+      console.log(text.slice(0, n));
+    } catch (err) { console.log(`取得失敗: ${err.message}`); }
+    console.log('::endgroup::');
+  };
+  // ユニクロのニュースJSON(ブラウザで一度開いてから読む)
+  try { await page.goto('https://www.uniqlo.com/jp/ja/news/', { waitUntil: 'domcontentloaded', timeout: 30_000 }); await page.waitForTimeout(3000); } catch {}
+  await show('https://www.uniqlo.com/jp/ja/news/data/tags.json', 4000);
+  await show('https://www.uniqlo.com/jp/ja/news/data/topics.json', 4000);
+  const q = (s) => `https://news.google.com/rss/search?q=${encodeURIComponent(s)}&hl=ja&gl=JP&ceid=JP:ja`;
+  await show(q('ユニクロ コラボ 発売日'), 5000);
+  await show(q('GU コラボ 発売日'), 5000);
+  await show('https://www.fastretailing.com/jp/group/news/2025.html', 200);
+  for (const url of ['https://www.uniqlo.com/jp/ja/special-feature/', 'https://www.uniqlo.com/jp/ja/women/special-collaboration', 'https://www.gu-global.com/jp/ja/feature/contents', 'https://www.gu-global.com/jp/ja/women/special-collection']) {
+    console.log(`::group::news-probe2 page ${url}`);
+    try {
+      const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      await page.waitForTimeout(5000);
+      for (let i = 0; i < 4; i += 1) { await page.mouse.wheel(0, 3000); await page.waitForTimeout(600); }
+      const text = await page.evaluate(() => document.body?.innerText || '');
+      console.log(`status ${res?.status()} title: ${await page.title()}`);
+      const lines = text.split('\n').map((l) => l.trim()).filter((l) => /発売|予約|販売開始|\d+月\d+日/.test(l));
+      for (const l of lines.slice(0, 40)) console.log(`  ${l.slice(0, 120)}`);
+    } catch (err) { console.log(`取得失敗: ${err.message}`); }
+    console.log('::endgroup::');
+  }
+  await context.close();
+}
+
 // 一覧APIの返答の形を調べる診断。ラインで絞り込む条件(facets/conditions など)が
 // 返答に含まれていないか、また絞り込みの候補になりそうな項目を総当たりで試す。
 // 実行: debug_url に search-shape-probe
@@ -3832,6 +3872,7 @@ async function main() {
       if (token === API_PROBE_TOKEN) await probeApis(browser);
       else if (token === COLLAB_PROBE_TOKEN) await probeCollabPages(browser);
       else if (token === NEWS_PROBE_TOKEN) await probeNewsPages(browser);
+      else if (token === NEWS_PROBE2_TOKEN) await probeNewsSources2(browser);
       else await debugProducts(browser, DEBUG_URL);
     });
     return;
