@@ -77,7 +77,7 @@ async function main() {
   const rows = newsRowsFromItems([...items.values()], entries);
   console.log(`[collab-news] 記事 ${items.size}件 → 発売日つき ${rows.length}件(失敗した検索 ${failed}回)`);
   for (const r of rows.sort((a, b) => (a.release_date < b.release_date ? 1 : -1))) {
-    console.log(`  ${r.brand} ${r.release_date} ${r.collab_label}(記事${r.articles.length}件) 例: ${r.articles[0].title.slice(0, 70)}`);
+    console.log(`  ${r.brand} ${r.release_date} ${r.collab_label}(記事${r.articles.length}件) 例(${String(r.articles[0].published_at).slice(0, 10)}): ${r.articles[0].title.slice(0, 70)}`);
   }
   if (dryRun) {
     console.log('[collab-news] DRY_RUN: 書き込みはしません');
