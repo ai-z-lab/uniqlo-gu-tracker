@@ -23,6 +23,7 @@
 // default 3), which is how "found on the 期間限定 listing but extracted the
 // regular price" bugs get caught.
 
+import { spawn } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -3486,6 +3487,88 @@ async function probeSearchShape() {
 }
 
 
+// 新作・近日販売予定・予約の一覧を、どの指定で引けるか／発売日がどこにあるかを調べる診断。
+// 実行: debug_url に new-arrivals-probe
+const NEW_ARRIVALS_PROBE_TOKEN = 'new-arrivals-probe';
+async function probeNewArrivals() {
+  const flags = ['salesStart', 'newSKU', 'comingSoon', 'preSales', 'reSale'];
+  const ts = (n) => (n ? new Date(n * 1000).toISOString() : n);
+  const flagDump = (list) => (list ?? []).filter((f) => f.code !== 'unisex' && f.code !== 'extraLargeStoreOnly').map((f) => `${f.code}:${f.name}[${ts(f.effectiveTime?.start)}〜${ts(f.effectiveTime?.end)}]${f.nameWording ? JSON.stringify(f.nameWording) : ''}`).join(', ');
+  for (const brand of ['uniqlo', 'gu']) {
+    const origin = brandOrigin(brand);
+    const referer = listingPageUrl(brand);
+    const url = `${origin}/jp/api/commerce/v5/ja/products/search?httpFailure=true`;
+    console.log(`::group::new-arrivals ${brand}`);
+    for (const flag of flags) {
+      for (const gender of [null]) {
+        try {
+          const body = await postJson(url, { ...(gender ? { genderIds: [gender] } : {}), flagCodes: [flag], offset: 0, limit: 1 }, referer);
+          console.log(`  ${flag} gender=${gender ?? 'なし'} total=${body?.result?.pagination?.total}`);
+        } catch (err) {
+          console.log(`  ${flag} gender=${gender}: ${err.message}`);
+        }
+        await sleep(REQUEST_DELAY_MS);
+      }
+    }
+    for (const [code, pg] of (brand === 'uniqlo' ? [['E450536-000', '00'], ['E487939-000', '00'], ['E484249-000', '00']] : [['E351181-000', '00']])) {
+      try {
+        const d = await getJson(`${origin}/jp/api/commerce/v5/ja/products/${code}/price-groups/${pg}/details?includeModelSize=false&httpFailure=true`, productPageUrl(brand, code, pg));
+        console.log(`  旧商品 ${code} ${d?.result?.name} productLifeCycleData: ${JSON.stringify(d?.result?.productLifeCycleData ?? null).slice(0, 600)}`);
+      } catch (err) {
+        console.log(`  旧商品 ${code} 失敗: ${err.message}`);
+      }
+    }
+    for (const flag of flags) {
+      let items = [];
+      try {
+        const body = await postJson(url, { flagCodes: [flag], offset: 0, limit: 100 }, referer);
+        items = body?.result?.items ?? [];
+      } catch (err) {
+        console.log(`${flag} 一覧失敗: ${err.message}`);
+        continue;
+      }
+      // 代表フラグの名前(近日販売予定の「12月中旬」など)の内訳
+      const names = new Map();
+      for (const it of items) for (const f of it?.representative?.flags?.productFlags ?? []) names.set(`${f.code}:${f.name}`, (names.get(`${f.code}:${f.name}`) ?? 0) + 1);
+      console.log(`--- ${flag} 先頭100件の代表フラグ: ${[...names].map(([k, v]) => `${k}×${v}`).join(', ')}`);
+      for (const item of items.slice(0, 3)) {
+        const pg = item.priceGroup ?? '00';
+        console.log(`  ${item.productId}/${pg} ${item.name} gender=${item.genderName} 価格=${JSON.stringify(item.prices).slice(0, 200)}`);
+        console.log(`    代表: ${flagDump(item?.representative?.flags?.productFlags)} / price: ${JSON.stringify(item?.representative?.flags?.priceFlags ?? []).slice(0, 200)}`);
+        try {
+          const d = await getJson(`${origin}/jp/api/commerce/v5/ja/products/${item.productId}/price-groups/${pg}/details?includeModelSize=false&httpFailure=true`, productPageUrl(brand, item.productId, pg));
+          const r = d?.result ?? {};
+          console.log(`    details keys: ${Object.keys(r).join(', ')}`);
+          console.log(`    details.representative: ${JSON.stringify(r.representative ?? null).slice(0, 700)}`);
+          console.log(`    details.breadcrumbs: ${JSON.stringify(r.breadcrumbs ?? null).slice(0, 300)}`);
+          console.log(`    details.productLifeCycleData: ${JSON.stringify(r.productLifeCycleData ?? null).slice(0, 600)}`);
+        } catch (err) {
+          console.log(`    details 失敗: ${err.message}`);
+        }
+        await sleep(REQUEST_DELAY_MS);
+        try {
+          const b = await getJson(`${origin}/jp/api/commerce/v5/ja/products/${item.productId}/price-groups/${pg}/l2s?withPrices=true&withMemberPricing=true&httpFailure=true`, productPageUrl(brand, item.productId, pg));
+          const l2s = b?.result?.l2s ?? [];
+          const byCode = new Map();
+          for (const l2 of l2s) {
+            const key = `${l2.communicationCode?.split('-')[0]} color=${l2.color?.displayCode} sales=${l2.sales}/${l2.salesType} ${flagDump(l2.flags?.productFlags)} ${JSON.stringify(l2.flags?.priceFlags ?? []).slice(0, 120)}`;
+            byCode.set(key, (byCode.get(key) ?? 0) + 1);
+          }
+          console.log(`    l2s ${l2s.length}件:`);
+          for (const [k, v] of byCode) console.log(`      ${k} ×${v}`);
+          const firstId = l2s[0]?.l2Id;
+          console.log(`    prices[${firstId}]: ${JSON.stringify(b?.result?.prices?.[firstId] ?? null).slice(0, 300)}`);
+          console.log(`    l2s result keys: ${Object.keys(b?.result ?? {}).join(', ')}`);
+        } catch (err) {
+          console.log(`    l2s 失敗: ${err.message}`);
+        }
+        await sleep(REQUEST_DELAY_MS);
+      }
+    }
+    console.log('::endgroup::');
+  }
+}
+
 // 商品詳細の返答の形を調べる診断(素材・特徴の項目名を確かめる用)。
 // 実行: debug_url に detail-shape-probe
 const DETAIL_SHAPE_PROBE_TOKEN = 'detail-shape-probe';
@@ -3594,6 +3677,41 @@ async function exportForMuse() {
   }
 }
 
+// 新作・新色・近日販売予定の記録(new-arrivals.mjs)を別の処理として並行で動かす。
+// 本体の巡回と同じジョブで動かすが、失敗しても価格の記録には影響させない。
+// (新しいワークフローを足せないため、このジョブに相乗りしている。2026-12-14)
+function startNewArrivals({ dryRun = false } = {}) {
+  const child = spawn(process.execPath, ['new-arrivals.mjs'], {
+    cwd: SCRIPT_DIR,
+    stdio: 'inherit',
+    env: { ...process.env, ...(dryRun ? { DRY_RUN: '1' } : {}) },
+  });
+  const done = new Promise((resolve) => {
+    child.on('exit', (code) => resolve(code ?? 1));
+    child.on('error', (err) => {
+      console.log(`::warning title=new-arrivals::起動に失敗: ${err.message}`);
+      resolve(1);
+    });
+  });
+  return { child, done };
+}
+
+async function waitNewArrivals(run, maxMs) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), maxMs);
+  });
+  const result = await Promise.race([run.done, timeout]);
+  clearTimeout(timer);
+  if (result === 'timeout') {
+    console.log('::warning title=new-arrivals::時間内に終わらなかったので止めました(明日また記録します)');
+    run.child.kill('SIGTERM');
+    return 1;
+  }
+  if (result !== 0) console.log(`::warning title=new-arrivals::新作の記録が失敗しました(終了コード ${result})。価格の記録は続けています`);
+  return result;
+}
+
 async function main() {
   if (DEBUG_URL) {
     const token = DEBUG_URL.trim();
@@ -3627,6 +3745,16 @@ async function main() {
     }
     if (token === DETAIL_SHAPE_PROBE_TOKEN) {
       await probeDetailShape();
+      return;
+    }
+    // 新作の記録(new-arrivals.mjs)だけを動かす。-dry は書き込まずに件数だけ出す。
+    if (token === 'new-arrivals' || token === 'new-arrivals-dry') {
+      const code = await waitNewArrivals(startNewArrivals({ dryRun: token.endsWith('-dry') }), 20 * 60 * 1000);
+      if (code !== 0) process.exitCode = 1;
+      return;
+    }
+    if (token === NEW_ARRIVALS_PROBE_TOKEN) {
+      await probeNewArrivals();
       return;
     }
     if (token === SEARCH_SHAPE_PROBE_TOKEN) {
@@ -3666,6 +3794,9 @@ async function main() {
     console.log('No sources configured in config/sources.json — nothing to scrape.');
     return;
   }
+
+  // 新作の記録は並行で始め、価格の巡回の最後に終わりを待つ。
+  const newArrivalsRun = startNewArrivals();
 
   const totals = { discovered: 0, recorded: 0, priceChanged: 0, skipped: 0, failed: 0, emptySources: [] };
   // Shared across every source in this run — see recordExtractedProduct for why.
@@ -3745,6 +3876,8 @@ async function main() {
   } catch (err) {
     console.log(`::warning title=muse-export::書き出しに失敗: ${err?.message ?? err}`);
   }
+
+  await waitNewArrivals(newArrivalsRun, 8 * 60 * 1000);
 
   console.log(
     `Done. ${totals.discovered} discovered, ${totals.recorded} recorded ` +

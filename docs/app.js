@@ -2105,6 +2105,7 @@ function renderToolbar(rawBucket, bucket, crawl) {
     ...(previewCount > 0 ? [{ key: "preview", label: previewNamesOf(previewSetFor(state.brand)).tab, count: previewCount }] : []),
     { key: "today", label: "今日", count: crawl ? todayChangesOf(bucket, crawl.latestDay).filter((p) => !p.hidden).length : 0 },
     ...EVENT_TYPE_CONFIG.map((e) => ({ key: e.key, label: sectionLabelOf(e), count: countBuyable(bucket[e.key]) })),
+    { key: "new_arrivals", label: "新作", count: new Set(releasesFor(state.brand, state.gender).filter((r) => !state.category || r.category === state.category).map((r) => r.product_id)).size },
     { key: "trend", label: "曜日の傾向", count: null },
   ];
   sectionTabsEl.innerHTML = "";
@@ -2602,6 +2603,10 @@ function renderContent() {
       return;
     }
     state = { ...state, section: "today" };
+  }
+  if (state.section === "new_arrivals") {
+    appendNewArrivalsSection(contentEl);
+    return;
   }
   if (state.section === "today") {
     appendTodaySection(contentEl, bucket, crawl);
@@ -3193,12 +3198,313 @@ async function fetchProductAttributes() {
   return map;
 }
 
+// --- 新作・新色・近日販売予定(product_releases) ---
+//
+// 巡回(scripts/new-arrivals.mjs)が公式の「新作」「新色・新柄」「近日販売予定」の印から
+// 色ごとに記録している。発売日(release_date)は公式データの新作の開始日。近日販売予定は
+// 「1月中旬」のような公式の表示だけで、日付は出していない(推定で埋めない)。
+// 古い商品の発売日は公式データに無いため、2026-12-14 以降に見えた商品だけが対象。
+let productReleases = [];
+// 商品ごとの価格の記録(直近の price_events と、それより前の変化点)。発売から何日で
+// 期間限定・値下げになったかを数えるのに使う。
+// 価格グループ(末尾の -00 / -01 など)をまたいで集める。値下げになった色は別のグループに
+// 移るので(scripts/product-scope.mjs)、発売時の -00 だけを見ると値下げを見落とす。
+let rowsByProduct = new Map();
+const baseProductId = (id) => String(id).replace(/-\d{2}$/, "");
+
+async function fetchProductReleases() {
+  const rows = [];
+  try {
+    for (let from = 0; from < 100000; from += PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("product_releases")
+        .select("product_id, color_code, brand, product_code, name, color_name, gender, category, lines, image_url, sizes, release_kind, release_date, release_period_label, release_month, release_period, coming_soon_at, first_price, on_sale, online_only, limited_store, first_seen_at, last_seen_at")
+        .order("product_id", { ascending: true })
+        .order("color_code", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < PAGE_SIZE) break;
+    }
+  } catch (err) {
+    console.warn("product_releases を読めませんでした(新作のタブは出しません):", err?.message ?? err);
+    return [];
+  }
+  return rows;
+}
+
+const RELEASE_GENDER_KEYS = {
+  WOMEN: ["women"],
+  MEN: ["men"],
+  KIDS: ["kids"],
+  GIRLS: ["kids"],
+  BOYS: ["kids"],
+  BABY: ["baby"],
+  男女兼用: ["men", "women"],
+  ユニセックス: ["men", "women"],
+  UNISEX: ["men", "women"],
+};
+
+function releasesFor(brand, gender) {
+  return productReleases.filter(
+    (r) => r.brand === brand && (gender === "all" || (RELEASE_GENDER_KEYS[r.gender] ?? []).includes(gender))
+  );
+}
+
+// 色ごとの行を、商品ごと(同じ日・同じ予定の色はまとめる)に寄せる。
+function groupReleaseRows(rows, keyOf) {
+  const groups = new Map();
+  for (const r of rows) {
+    const key = `${keyOf(r)}|${r.product_id}`;
+    const g = groups.get(key) ?? { key: keyOf(r), product_id: r.product_id, rows: [] };
+    g.rows.push(r);
+    groups.set(key, g);
+  }
+  return [...groups.values()];
+}
+
+const RELEASE_KIND_LABELS = { new: "新作", new_color: "新色・新柄", resale: "再販", pre_sales: "先行販売", coming_soon: "近日販売予定" };
+const LIMITED_TYPES = new Set(["limited", "first_limited", "member"]);
+const MARKDOWN_TYPES = new Set(["markdown", "first_markdown"]);
+
+function daysBetweenJst(fromDay, toDay) {
+  return Math.round((Date.parse(`${toDay}T00:00:00Z`) - Date.parse(`${fromDay}T00:00:00Z`)) / 86400000);
+}
+
+function releaseDayLabel(day) {
+  return `${formatJstDayLabel(day)}(${weekdayJaOf(day)})`;
+}
+
+// 発売日が分かっている商品について、発売日以降に初めて期間限定・値下げで記録された日。
+function releaseToDiscount(products) {
+  const out = [];
+  for (const p of products) {
+    const history = (rowsByProduct.get(baseProductId(p.product_id)) ?? []).slice().sort((a, b) => (a.scraped_at < b.scraped_at ? -1 : 1));
+    // GU のアプリ会員まとめ買い(1点は定価のまま会員価格の一覧に載る)は期間限定に数えない。
+    // まとめ買いのまま前より安くなったものは値下げとして数える(一覧の表と同じ扱い、Issue #124)。
+    let maxSoFar = -Infinity;
+    const classified = [];
+    for (const h of history) {
+      let type = h.event_type;
+      if (isBulkListingRow(h)) type = h.price < maxSoFar ? "markdown" : null;
+      maxSoFar = Math.max(maxSoFar, h.price);
+      if (type) classified.push({ ...h, event_type: type });
+    }
+    const firstOf = (types) => {
+      const row = classified.find((h) => types.has(h.event_type) && jstDayOf(h.scraped_at) >= p.releaseDate);
+      return row ? { day: jstDayOf(row.scraped_at), price: row.price, days: daysBetweenJst(p.releaseDate, jstDayOf(row.scraped_at)) } : null;
+    };
+    out.push({ ...p, limited: firstOf(LIMITED_TYPES), markdown: firstOf(MARKDOWN_TYPES) });
+  }
+  return out;
+}
+
+function median(values) {
+  if (values.length === 0) return null;
+  const v = values.slice().sort((a, b) => a - b);
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? v[mid] : Math.round((v[mid - 1] + v[mid]) / 2);
+}
+
+function productUrlOfRelease(r) {
+  const origin = r.brand === "gu" ? "https://www.gu-global.com" : "https://www.uniqlo.com";
+  const pg = String(r.product_id).match(/-(\d{2})$/)?.[1];
+  return `${origin}/jp/ja/products/${r.product_code}${pg ? `/${pg}` : ""}`;
+}
+
+function releaseLine(group, { showSoonDate = false } = {}) {
+  const first = group.rows[0];
+  const li = document.createElement("li");
+  li.className = "release-item";
+  if (first.image_url) {
+    const img = document.createElement("img");
+    img.src = first.image_url;
+    img.alt = "";
+    img.loading = "lazy";
+    img.className = "release-thumb";
+    li.appendChild(img);
+  }
+  const body = document.createElement("div");
+  body.className = "release-body";
+  const a = document.createElement("a");
+  a.href = productUrlOfRelease(first);
+  a.target = "_blank";
+  a.rel = "noopener";
+  a.className = "release-name";
+  a.textContent = first.name;
+  body.appendChild(a);
+
+  const meta = document.createElement("div");
+  meta.className = "release-meta";
+  const parts = [];
+  const prices = [...new Set(group.rows.map((r) => r.first_price).filter((v) => v != null))];
+  parts.push(prices.length ? prices.map((v) => yen(v)).join("・") : "価格不明");
+  const colors = group.rows.map((r) => r.color_name ?? r.color_code).join("・");
+  parts.push(`${group.rows.length}色(${colors})`);
+  meta.textContent = parts.join(" / ");
+  body.appendChild(meta);
+
+  const badges = document.createElement("div");
+  badges.className = "release-badges";
+  const addBadge = (text, cls = "") => {
+    const b = document.createElement("span");
+    b.className = `release-badge ${cls}`.trim();
+    b.textContent = text;
+    badges.appendChild(b);
+  };
+  const kinds = [...new Set(group.rows.map((r) => r.release_kind))];
+  for (const k of kinds) if (k !== "new" && k !== "coming_soon") addBadge(RELEASE_KIND_LABELS[k] ?? k);
+  if (group.rows.some((r) => r.limited_store)) addBadge("一部店舗");
+  if (group.rows.some((r) => r.online_only)) addBadge("オンライン");
+  if (first.lines) addBadge(first.lines, "line");
+  if (showSoonDate) {
+    const at = group.rows.map((r) => r.coming_soon_at).filter(Boolean).sort()[0];
+    if (at) addBadge(`公式データの予定 ${releaseDayLabel(jstDayOf(at))}・未確定`, "soon");
+  }
+  if (badges.childElementCount) body.appendChild(badges);
+  li.appendChild(body);
+  return li;
+}
+
+function yen(v) {
+  return `¥${countFormatter.format(v)}`;
+}
+
+function appendReleaseHeading(section, text) {
+  const h = document.createElement("h3");
+  h.className = "preview-category";
+  h.textContent = text;
+  section.appendChild(h);
+}
+
+function appendNewArrivalsSection(container) {
+  const rows = releasesFor(state.brand, state.gender).filter((r) => !state.category || r.category === state.category);
+  const section = document.createElement("section");
+  section.className = "section releases";
+  section.style.setProperty("--status-color", "var(--status-first_markdown, #1f6fb4)");
+  const header = document.createElement("div");
+  header.className = "section-header";
+  const label = document.createElement("span");
+  label.className = "label";
+  label.textContent = "新作・近日販売予定";
+  header.appendChild(label);
+  section.appendChild(header);
+
+  const note = document.createElement("p");
+  note.className = "count-note";
+  note.textContent =
+    "発売日は公式データの「新作」「新色・新柄」が付いた日です。近日販売予定は公式の「1月中旬」などの表示のまま載せ、日付は推定しません。発売日の記録は2026年12月14日から始めたため、それより前に出た商品は入っていません。";
+  section.appendChild(note);
+
+  // 1. 発売から期間限定・値下げまで
+  const released = rows.filter((r) => r.release_date);
+  const byProduct = new Map();
+  for (const r of released) {
+    const cur = byProduct.get(baseProductId(r.product_id));
+    // 商品の発売日は「新作」の色を優先(新色だけの商品は新色の日)。
+    const better = !cur || (r.release_kind === "new" && cur.kind !== "new") || (r.release_kind === cur.kind && r.release_date < cur.releaseDate);
+    if (better) byProduct.set(baseProductId(r.product_id), { product_id: r.product_id, name: r.name, kind: r.release_kind, releaseDate: r.release_date, price: r.first_price });
+  }
+  const tracked = releaseToDiscount([...byProduct.values()]);
+  const limitedDays = tracked.filter((t) => t.limited).map((t) => t.limited.days);
+  const markdownDays = tracked.filter((t) => t.markdown).map((t) => t.markdown.days);
+  appendReleaseHeading(section, "発売から期間限定・値下げまで");
+  const summary = document.createElement("p");
+  summary.className = "release-summary";
+  summary.textContent =
+    tracked.length === 0
+      ? "発売日が分かる商品はまだありません。"
+      : `発売日が分かる商品 ${tracked.length}件のうち、期間限定になったもの ${limitedDays.length}件` +
+        (limitedDays.length ? `(中央値 ${median(limitedDays)}日後)` : "") +
+        `、値下げになったもの ${markdownDays.length}件` +
+        (markdownDays.length ? `(中央値 ${median(markdownDays)}日後)` : "") +
+        "。日数はこのトラッカーが期間限定・値下げを初めて確認した日までです。";
+  section.appendChild(summary);
+  const changed = tracked.filter((t) => t.limited || t.markdown).sort((a, b) => (a.releaseDate < b.releaseDate ? 1 : -1));
+  if (changed.length) {
+    const ul = document.createElement("ul");
+    ul.className = "release-list compact";
+    for (const t of changed.slice(0, 60)) {
+      const li = document.createElement("li");
+      const steps = [];
+      if (t.limited) steps.push(`期間限定 ${releaseDayLabel(t.limited.day)}(${t.limited.days}日後)`);
+      if (t.markdown) steps.push(`値下げ ${releaseDayLabel(t.markdown.day)}(${t.markdown.days}日後)`);
+      li.textContent = `${t.name}：${t.kind === "new_color" ? "新色" : "発売"} ${releaseDayLabel(t.releaseDate)} → ${steps.join("、")}`;
+      ul.appendChild(li);
+    }
+    section.appendChild(ul);
+  }
+
+  // 2. 発売済み(日付の新しい順)
+  const byDay = new Map();
+  for (const g of groupReleaseRows(released, (r) => r.release_date)) {
+    if (!byDay.has(g.key)) byDay.set(g.key, []);
+    byDay.get(g.key).push(g);
+  }
+  for (const day of [...byDay.keys()].sort((a, b) => (a < b ? 1 : -1))) {
+    const groups = byDay.get(day);
+    appendReleaseHeading(section, `${releaseDayLabel(day)} 発売 ${groups.length}件`);
+    const ul = document.createElement("ul");
+    ul.className = "release-list";
+    for (const g of groups) ul.appendChild(releaseLine(g));
+    section.appendChild(ul);
+  }
+
+  // 2b. 先行販売など、販売中だが新作の開始日がまだ出ていないもの(日付は埋めない)
+  const undated = rows.filter((r) => !r.release_date && r.release_kind !== "coming_soon");
+  if (undated.length) {
+    const groups = groupReleaseRows(undated, () => "undated");
+    appendReleaseHeading(section, `先行販売など(発売日はまだ出ていません) ${groups.length}件`);
+    const ul = document.createElement("ul");
+    ul.className = "release-list";
+    for (const g of groups) ul.appendChild(releaseLine(g, { showSoonDate: true }));
+    section.appendChild(ul);
+  }
+
+  // 3. 近日販売予定(公式の「○月上旬・中旬・下旬」ごと)
+  const soon = rows.filter((r) => !r.release_date && r.release_kind === "coming_soon");
+  const periodOrder = { 上旬: 1, 中旬: 2, 下旬: 3 };
+  const soonKey = (r) => (r.release_month ? `${r.release_month}|${periodOrder[r.release_period] ?? 9}` : "9999");
+  const byPeriod = new Map();
+  for (const g of groupReleaseRows(soon, soonKey)) {
+    if (!byPeriod.has(g.key)) byPeriod.set(g.key, []);
+    byPeriod.get(g.key).push(g);
+  }
+  if (byPeriod.size) {
+    const tip = document.createElement("p");
+    tip.className = "count-note";
+    tip.textContent = "参考：新作はふだん月曜、コラボは金曜が多く、元日に出ることもあります。下の予定日は公式データにある時刻で、サイトには出ていないため未確定です。";
+    section.appendChild(tip);
+  }
+  for (const key of [...byPeriod.keys()].sort()) {
+    const groups = byPeriod.get(key);
+    const r0 = groups[0].rows[0];
+    const year = r0.release_month ? Number(r0.release_month.slice(0, 4)) : null;
+    const thisYear = Number(jstDayOf(new Date()).slice(0, 4));
+    const label = r0.release_period_label ? `${year && year !== thisYear ? `${year}年` : ""}${r0.release_period_label}` : "時期の表示なし";
+    appendReleaseHeading(section, `${label} 販売予定 ${groups.length}件`);
+    const ul = document.createElement("ul");
+    ul.className = "release-list";
+    for (const g of groups) ul.appendChild(releaseLine(g, { showSoonDate: true }));
+    section.appendChild(ul);
+  }
+
+  if (rows.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "この区分の新作・近日販売予定はまだ記録がありません。";
+    section.appendChild(empty);
+  }
+  container.appendChild(section);
+}
+
 async function main() {
   const flagsPromise = fetchProductFlags();
   const regularPromise = fetchRegularPrices();
   const linesPromise = fetchProductLines();
   const previewPromise = fetchPreview();
   const olderPromise = fetchOlderChangePoints();
+  const releasesPromise = fetchProductReleases();
   const { rows: data, error } = await fetchPriceEvents();
 
   if (error) {
@@ -3219,6 +3525,20 @@ async function main() {
   productLines = await linesPromise;
   productFlags = await flagsPromise;
   previewData = await previewPromise;
+  productReleases = await releasesPromise;
+  rowsByProduct = new Map();
+  for (const list of olderChangePoints.values()) for (const raw of list) {
+    const r = normalizeListingRow(raw);
+    const key = baseProductId(r.product_id);
+    if (!rowsByProduct.has(key)) rowsByProduct.set(key, []);
+    rowsByProduct.get(key).push(r);
+  }
+  for (const raw of data) {
+    const r = normalizeListingRow(raw);
+    const key = baseProductId(r.product_id);
+    if (!rowsByProduct.has(key)) rowsByProduct.set(key, []);
+    rowsByProduct.get(key).push(r);
+  }
   statusEl.textContent = "";
   renderUpdated(data);
   index = buildIndex(data);
