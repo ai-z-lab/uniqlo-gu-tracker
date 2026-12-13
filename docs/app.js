@@ -3237,6 +3237,68 @@ async function fetchProductReleases() {
   return rows;
 }
 
+// --- コラボの発売日(collab_news) ---
+//
+// 特別コラボの発売日は、ニュースの見出しに出たものを巡回(scripts/collab-news.mjs)が記録している。
+// 公式の新作欄より前に分かるので、近日販売予定の横に添え、2026-12-14 より前に出た
+// コラボ商品の「発売から何日で期間限定・値下げになったか」にも使う。
+let collabNews = [];
+
+async function fetchCollabNews() {
+  try {
+    const { data, error } = await supabase
+      .from("collab_news")
+      .select("brand, collab_key, collab_label, release_date, match_lines, match_names, articles, article_count")
+      .order("release_date", { ascending: false })
+      .limit(2000);
+    if (error) throw error;
+    return data ?? [];
+  } catch (err) {
+    console.warn("collab_news を読めませんでした(コラボの発売日は出しません):", err?.message ?? err);
+    return [];
+  }
+}
+
+// scripts/collab-news-lib.mjs の normalizeText / containsTerm と同じ決まり。
+function normalizeCollabText(s) {
+  return String(s ?? "")
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/[\s・･:：'’"“”「」『』【】()（）\[\]〈〉《》.,、。!！?？＆&\/\\=＝_~〜-]/g, "");
+}
+function containsCollabTerm(normalizedText, term) {
+  const t = normalizeCollabText(term);
+  if (!t) return false;
+  let from = 0;
+  for (;;) {
+    const i = normalizedText.indexOf(t, from);
+    if (i < 0) return false;
+    const before = normalizedText[i - 1] ?? "";
+    const after = normalizedText[i + t.length] ?? "";
+    const okBefore = !/[A-Z]/.test(t[0]) || !/[A-Z]/.test(before);
+    const okAfter = !/[A-Z0-9]/.test(t[t.length - 1]) || !/[A-Z]/.test(after);
+    if (okBefore && okAfter) return true;
+    from = i + 1;
+  }
+}
+
+// その商品(名前とライン名)に当てはまるコラボの発売日(新しい順)。
+function collabNewsForProduct(brand, name, lineLabels) {
+  const lines = new Set((lineLabels ?? []).map(normalizeCollabText));
+  const normName = normalizeCollabText(name);
+  return collabNews.filter(
+    (n) =>
+      n.brand === brand &&
+      ((n.match_lines ?? []).some((l) => lines.has(normalizeCollabText(l))) ||
+        (n.match_names ?? []).some((m) => containsCollabTerm(normName, m)))
+  );
+}
+
+function collabNewsLink(n) {
+  const a = (n.articles ?? [])[0];
+  return a?.url && /^https:\/\//.test(a.url) ? a.url : null;
+}
+
 const RELEASE_GENDER_KEYS = {
   WOMEN: ["women"],
   MEN: ["men"],
@@ -3290,6 +3352,7 @@ function releaseToDiscount(products) {
     // 含まれる行だけを数える。新色の発売日に、前からある色の値下げを数えないため。
     const coversReleased = (h) => {
       if (h.scope_kind !== "color" && h.scope_kind !== "color_size") return true;
+      if (!p.colorCodes) return true;
       const colors = h.scope_detail?.colors;
       if (!Array.isArray(colors) || colors.length === 0) return true;
       return colors.some((c) => p.colorCodes.has(String(c.code)));
@@ -3322,6 +3385,19 @@ function productUrlOfRelease(r) {
   const origin = r.brand === "gu" ? "https://www.gu-global.com" : "https://www.uniqlo.com";
   const pg = String(r.product_id).match(/-(\d{2})$/)?.[1];
   return `${origin}/jp/ja/products/${r.product_code}${pg ? `/${pg}` : ""}`;
+}
+
+// まだ発売日が出ていない商品に当てはまる、ニュースの発売日(今日の7日前以降)。
+// 公式の「○月中旬」などがあるときは、その月の日付だけを使う。
+function newsDateForUpcoming(r) {
+  const today = jstDayOf(new Date());
+  const from = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86400000).toISOString().slice(0, 10);
+  const lines = [...String(r.lines ?? "").split("、").filter(Boolean), ...(productLines.get(r.product_id) ?? [])];
+  const candidates = collabNewsForProduct(r.brand, r.name, lines)
+    .filter((n) => n.release_date >= from)
+    .filter((n) => !r.release_month || n.release_date.slice(0, 7) === String(r.release_month).slice(0, 7))
+    .sort((a, b) => (a.release_date < b.release_date ? -1 : 1));
+  return candidates[0] ?? null;
 }
 
 function releaseLine(group, { showSoonDate = false } = {}) {
@@ -3370,6 +3446,8 @@ function releaseLine(group, { showSoonDate = false } = {}) {
   if (group.rows.some((r) => r.online_only)) addBadge("オンライン");
   if (first.lines) addBadge(first.lines, "line");
   if (showSoonDate) {
+    const news = newsDateForUpcoming(first);
+    if (news) addBadge(`ニュースでは ${releaseDayLabel(news.release_date)} 発売`, "news");
     const at = group.rows.map((r) => r.coming_soon_at).filter(Boolean).sort()[0];
     if (at) addBadge(`公式データの予定 ${releaseDayLabel(jstDayOf(at))}・未確定`, "soon");
   }
@@ -3389,6 +3467,106 @@ function appendReleaseHeading(section, text) {
   section.appendChild(h);
 }
 
+// 公式の発売日がない(2026-12-14 より前に出た)コラボ商品に、ニュースの発売日を当てて
+// 「発売から何日で期間限定・値下げになったか」を出す。記録の最初の日より前で、
+// 120日以内の一番新しい発売日を使う。値下げも期間限定もなかった商品は記録にないため数えない。
+function appendOlderCollabStats(section, officialByProduct) {
+  if (!collabNews.length) return;
+  const products = [];
+  for (const [key, history] of rowsByProduct) {
+    if (officialByProduct.has(key)) continue;
+    // 窓より前の変化点には商品名・ブランドがないので、price_events の行から取る。
+    const r0 = history.find((h) => h.brand && h.product_name);
+    if (!r0 || r0.brand !== state.brand) continue;
+    if (state.gender && r0.gender !== state.gender) continue;
+    if (state.category && r0.category !== state.category) continue;
+    const firstDay = history.reduce((m, h) => (jstDayOf(h.scraped_at) < m ? jstDayOf(h.scraped_at) : m), jstDayOf(history[0].scraped_at));
+    const labels = [...(productLines.get(r0.product_id) ?? [])];
+    const hits = collabNewsForProduct(r0.brand, r0.product_name, labels)
+      .filter((n) => n.release_date <= firstDay && daysBetweenJst(n.release_date, firstDay) <= 120)
+      .sort((a, b) => (a.release_date < b.release_date ? 1 : -1));
+    if (!hits.length) continue;
+    products.push({ product_id: r0.product_id, name: r0.product_name, kind: "new", releaseDate: hits[0].release_date, colorCodes: null, collab: hits[0].collab_label });
+  }
+  if (!products.length) return;
+  const tracked = releaseToDiscount(products).filter((t) => t.limited || t.markdown);
+  if (!tracked.length) return;
+  const limitedDays = tracked.filter((t) => t.limited).map((t) => t.limited.days);
+  const markdownDays = tracked.filter((t) => t.markdown).map((t) => t.markdown.days);
+  appendReleaseHeading(section, "それより前のコラボ(発売日はニュースの見出しより)");
+  const summary = document.createElement("p");
+  summary.className = "release-summary";
+  summary.textContent =
+    `期間限定になったもの ${limitedDays.length}件` +
+    (limitedDays.length ? `(中央値 ${median(limitedDays)}日後)` : "") +
+    `、値下げになったもの ${markdownDays.length}件` +
+    (markdownDays.length ? `(中央値 ${median(markdownDays)}日後)` : "") +
+    "。このトラッカーは値下げ・期間限定になった商品だけを記録しているため、定価のままの商品は入っていません。";
+  section.appendChild(summary);
+  const details = document.createElement("details");
+  const sum = document.createElement("summary");
+  sum.textContent = `商品ごとに見る(${tracked.length}件)`;
+  details.appendChild(sum);
+  const ul = document.createElement("ul");
+  ul.className = "release-list compact";
+  for (const t of tracked.sort((a, b) => (a.releaseDate < b.releaseDate ? 1 : -1)).slice(0, 80)) {
+    const li = document.createElement("li");
+    const steps = [];
+    if (t.limited) steps.push(`期間限定 ${releaseDayLabel(t.limited.day)}(${t.limited.days}日後)`);
+    if (t.markdown) steps.push(`値下げ ${releaseDayLabel(t.markdown.day)}(${t.markdown.days}日後)`);
+    li.textContent = `${t.name}(${t.collab})：発売 ${releaseDayLabel(t.releaseDate)} → ${steps.join("、")}`;
+    ul.appendChild(li);
+  }
+  details.appendChild(ul);
+  section.appendChild(details);
+}
+
+// ニュースの見出しに出たコラボの発売日。これからのもの(と7日前まで)を出し、前のものは畳む。
+function appendCollabNewsList(section) {
+  const list = collabNews.filter((n) => n.brand === state.brand);
+  if (!list.length) return;
+  const today = jstDayOf(new Date());
+  const from = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86400000).toISOString().slice(0, 10);
+  const upcoming = list.filter((n) => n.release_date >= from).sort((a, b) => (a.release_date < b.release_date ? -1 : 1));
+  const past = list.filter((n) => n.release_date < from).sort((a, b) => (a.release_date < b.release_date ? 1 : -1));
+  appendReleaseHeading(section, "コラボの発売日(ニュースの見出しより)");
+  const note = document.createElement("p");
+  note.className = "count-note";
+  note.textContent = "公式の新作欄に出る前のコラボも、ニュースの見出しに発売日があれば載せます。見出しに日付がないものは載りません。";
+  section.appendChild(note);
+  const item = (n) => {
+    const li = document.createElement("li");
+    const url = collabNewsLink(n);
+    const text = `${releaseDayLabel(n.release_date)} ${n.collab_label}(記事 ${n.article_count}件)`;
+    if (url) {
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = text;
+      li.appendChild(a);
+    } else li.textContent = text;
+    return li;
+  };
+  if (upcoming.length) {
+    const ul = document.createElement("ul");
+    ul.className = "release-list compact";
+    for (const n of upcoming) ul.appendChild(item(n));
+    section.appendChild(ul);
+  }
+  if (past.length) {
+    const details = document.createElement("details");
+    const sum = document.createElement("summary");
+    sum.textContent = `これまでのコラボ(${past.length}件)`;
+    details.appendChild(sum);
+    const ul = document.createElement("ul");
+    ul.className = "release-list compact";
+    for (const n of past.slice(0, 150)) ul.appendChild(item(n));
+    details.appendChild(ul);
+    section.appendChild(details);
+  }
+}
+
 function appendNewArrivalsSection(container) {
   const rows = releasesFor(state.brand, state.gender).filter((r) => !state.category || r.category === state.category);
   const section = document.createElement("section");
@@ -3405,7 +3583,7 @@ function appendNewArrivalsSection(container) {
   const note = document.createElement("p");
   note.className = "count-note";
   note.textContent =
-    "発売日は公式データの「新作」「新色・新柄」が付いた日です。近日販売予定は公式の「1月中旬」などの表示のまま載せ、日付は推定しません。発売日の記録は2026年12月14日から始めたため、それより前に出た商品は入っていません。";
+    "発売日は公式データの「新作」「新色・新柄」が付いた日です。近日販売予定は公式の「1月中旬」などの表示のまま載せ、日付は推定しません。発売日の記録は2026年12月14日から始めました。それより前のコラボは、ニュースの見出しに出た発売日で補っています(見出しに日付があるものだけ)。";
   section.appendChild(note);
 
   // 1. 発売から期間限定・値下げまで
@@ -3452,6 +3630,9 @@ function appendNewArrivalsSection(container) {
     section.appendChild(ul);
   }
 
+  // 1b. それより前に出たコラボ(ニュースの見出しの発売日で補う)
+  appendOlderCollabStats(section, byProduct);
+
   // 2. 発売済み(日付の新しい順)
   const byDay = new Map();
   for (const g of groupReleaseRows(released, (r) => r.release_date)) {
@@ -3477,6 +3658,8 @@ function appendNewArrivalsSection(container) {
     for (const g of groups) ul.appendChild(releaseLine(g, { showSoonDate: true }));
     section.appendChild(ul);
   }
+
+  appendCollabNewsList(section);
 
   // 3. 近日販売予定(公式の「○月上旬・中旬・下旬」ごと)
   const soon = rows.filter((r) => !r.release_date && r.release_kind === "coming_soon");
@@ -3522,6 +3705,7 @@ async function main() {
   const previewPromise = fetchPreview();
   const olderPromise = fetchOlderChangePoints();
   const releasesPromise = fetchProductReleases();
+  const collabNewsPromise = fetchCollabNews();
   const { rows: data, error } = await fetchPriceEvents();
 
   if (error) {
@@ -3543,6 +3727,7 @@ async function main() {
   productFlags = await flagsPromise;
   previewData = await previewPromise;
   productReleases = await releasesPromise;
+  collabNews = await collabNewsPromise;
   rowsByProduct = new Map();
   for (const list of olderChangePoints.values()) for (const raw of list) {
     const r = normalizeListingRow(raw);

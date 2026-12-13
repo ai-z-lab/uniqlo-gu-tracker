@@ -16,6 +16,8 @@ test('発売と結びつかない日付・昔の日付・予約は使わない',
   assert.deepEqual(extractReleaseDates('12月5日に公開されたドキュメンタリー', '2026-12-11T00:00:00Z'), []);
   assert.deepEqual(extractReleaseDates('12月1日から予約開始、12月18日発売', '2026-11-30T00:00:00Z'), ['2026-12-18']);
   assert.deepEqual(extractReleaseDates('12月1日予約開始', '2026-11-30T00:00:00Z'), []);
+  assert.deepEqual(extractReleaseDates('ユニクロ×マリメッコ 2020年秋冬コレクションが11月27日より発売！', '2026-11-20T00:00:00Z'), []);
+  assert.deepEqual(extractReleaseDates('2025年秋冬コレクション第一弾が7月18日（金）発売！', '2025-07-10T00:00:00Z'), ['2025-07-18']);
 });
 
 test('ブランドの判定(GUCCI は GU にしない)', () => {
@@ -32,8 +34,9 @@ test('名前の一致(UNIQLO U と UNIQLO UT を分ける)', () => {
 });
 
 test('UT のライン名から探す名前を作る', () => {
-  const e = utEntriesFromLines(['ミッフィー イン ブルーム（UT）', 'ミッフィー サマータイム（UT）', 'UNIQLO : C', 'mofusand（UT)']);
-  assert.equal(e.length, 2);
+  const e = utEntriesFromLines(['ミッフィー イン ブルーム（UT）', 'ミッフィー サマータイム（UT）', 'UNIQLO : C', 'mofusand（UT)', 'ONE PIECE（UT）']);
+  assert.equal(e.length, 3);
+  assert.deepEqual(e.find((x) => x.match_lines.includes('ONE PIECE（UT）')).terms, ['ONE PIECE']);
   const miffy = e.find((x) => x.terms[0] === 'ミッフィー');
   assert.deepEqual(miffy.match_lines, ['ミッフィー イン ブルーム（UT）', 'ミッフィー サマータイム（UT）']);
 });

@@ -95,6 +95,9 @@ export function extractReleaseDates(title, publishedAt) {
         const diff = (Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${jstDay(pubMs)}T00:00:00Z`)) / DAY_MS;
         if (diff < -60 || diff > 400) continue;
       } else iso = resolveYear(v.mo, v.d, pubMs);
+      // 見出しに書かれた年(「2020年秋冬」など)が発売日の年より前なら、昔の記事とみなす。
+      const years = [...text.matchAll(/(20\d\d)/g)].map((y) => +y[1]);
+      if (iso && years.length && Math.max(...years) < +iso.slice(0, 4)) continue;
       if (iso && !dates.includes(iso)) dates.push(iso);
     }
   }
@@ -108,8 +111,11 @@ export function utEntriesFromLines(labels) {
   for (const label of labels) {
     if (!/[（(]UT[)）]\s*$/.test(label)) continue;
     const base = label.replace(/[（(]UT[)）]\s*$/, '').trim();
+    // 日本語の名前は最初の語で探す(ミッフィー イン ブルーム → ミッフィー)。英字だけの名前
+    // (ONE PIECE など)は分けると別の語になるので、そのまま使う。
     const head = base.split(/[\s　「」]/)[0].trim();
-    const term = head.length >= 3 ? head : base;
+    const japanese = /[\u3040-\u30ff\u4e00-\u9fff]/.test(head);
+    const term = japanese && head.length >= 3 ? head : base;
     const key = `ut-${normalizeText(term)}`;
     const g = groups.get(key) ?? { brand: 'uniqlo', key, label: `${term}(UT)`, terms: [term], match_lines: [], match_names: [], ut: true };
     if (base !== term && !g.terms.includes(base)) g.terms.push(base);
