@@ -2962,10 +2962,14 @@ const HISTORY_SINCE = new Date(Date.now() - HISTORY_WINDOW_DAYS * 24 * 60 * 60 *
 async function fetchOlderChangePoints() {
   const map = new Map();
   try {
+    // 一部の色だけの値下げを見分ける列(0019)。まだ無いときは列なしで読み直す。
+    let columns = "product_id, event_type, price, list_price, currency, scraped_at, limited_price_end_date, price_type" + SCOPE_COLUMNS;
+    const probe = await supabase.from("price_change_points").select(columns).limit(1);
+    if (probe.error) columns = columns.replace(SCOPE_COLUMNS, "");
     const fetchPage = (from) =>
       supabase
         .from("price_change_points")
-        .select("product_id, event_type, price, list_price, currency, scraped_at, limited_price_end_date, price_type")
+        .select(columns)
         .lt("scraped_at", HISTORY_SINCE)
         .order("product_id", { ascending: true })
         .order("scraped_at", { ascending: true })
@@ -3282,13 +3286,21 @@ function releaseToDiscount(products) {
     const history = (rowsByProduct.get(baseProductId(p.product_id)) ?? []).slice().sort((a, b) => (a.scraped_at < b.scraped_at ? -1 : 1));
     // GU のアプリ会員まとめ買い(1点は定価のまま会員価格の一覧に載る)は期間限定に数えない。
     // まとめ買いのまま前より安くなったものは値下げとして数える(一覧の表と同じ扱い、Issue #124)。
+    // 値下げ・期間限定が一部の色だけのとき(scope_kind が color)は、発売した色が
+    // 含まれる行だけを数える。新色の発売日に、前からある色の値下げを数えないため。
+    const coversReleased = (h) => {
+      if (h.scope_kind !== "color" && h.scope_kind !== "color_size") return true;
+      const colors = h.scope_detail?.colors;
+      if (!Array.isArray(colors) || colors.length === 0) return true;
+      return colors.some((c) => p.colorCodes.has(String(c.code)));
+    };
     let maxSoFar = -Infinity;
     const classified = [];
     for (const h of history) {
       let type = h.event_type;
       if (isBulkListingRow(h)) type = h.price < maxSoFar ? "markdown" : null;
       maxSoFar = Math.max(maxSoFar, h.price);
-      if (type) classified.push({ ...h, event_type: type });
+      if (type && coversReleased(h)) classified.push({ ...h, event_type: type });
     }
     const firstOf = (types) => {
       const row = classified.find((h) => types.has(h.event_type) && jstDayOf(h.scraped_at) >= p.releaseDate);
@@ -3403,7 +3415,12 @@ function appendNewArrivalsSection(container) {
     const cur = byProduct.get(baseProductId(r.product_id));
     // 商品の発売日は「新作」の色を優先(新色だけの商品は新色の日)。
     const better = !cur || (r.release_kind === "new" && cur.kind !== "new") || (r.release_kind === cur.kind && r.release_date < cur.releaseDate);
-    if (better) byProduct.set(baseProductId(r.product_id), { product_id: r.product_id, name: r.name, kind: r.release_kind, releaseDate: r.release_date, price: r.first_price });
+    if (better) byProduct.set(baseProductId(r.product_id), { product_id: r.product_id, name: r.name, kind: r.release_kind, releaseDate: r.release_date, price: r.first_price, colorCodes: new Set() });
+  }
+  // 商品の発売日と同じ日・同じ区分で出た色(新色なら新しく出た色だけ)。
+  for (const r of released) {
+    const p = byProduct.get(baseProductId(r.product_id));
+    if (p && r.release_kind === p.kind && r.release_date === p.releaseDate) p.colorCodes.add(String(r.color_code));
   }
   const tracked = releaseToDiscount([...byProduct.values()]);
   const limitedDays = tracked.filter((t) => t.limited).map((t) => t.limited.days);
