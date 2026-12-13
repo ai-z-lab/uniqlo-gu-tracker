@@ -3207,7 +3207,10 @@ async function fetchProductAttributes() {
 let productReleases = [];
 // 商品ごとの価格の記録(直近の price_events と、それより前の変化点)。発売から何日で
 // 期間限定・値下げになったかを数えるのに使う。
+// 価格グループ(末尾の -00 / -01 など)をまたいで集める。値下げになった色は別のグループに
+// 移るので(scripts/product-scope.mjs)、発売時の -00 だけを見ると値下げを見落とす。
 let rowsByProduct = new Map();
+const baseProductId = (id) => String(id).replace(/-\d{2}$/, "");
 
 async function fetchProductReleases() {
   const rows = [];
@@ -3276,7 +3279,7 @@ function releaseDayLabel(day) {
 function releaseToDiscount(products) {
   const out = [];
   for (const p of products) {
-    const history = (rowsByProduct.get(p.product_id) ?? []).slice().sort((a, b) => (a.scraped_at < b.scraped_at ? -1 : 1));
+    const history = (rowsByProduct.get(baseProductId(p.product_id)) ?? []).slice().sort((a, b) => (a.scraped_at < b.scraped_at ? -1 : 1));
     // GU のアプリ会員まとめ買い(1点は定価のまま会員価格の一覧に載る)は期間限定に数えない。
     // まとめ買いのまま前より安くなったものは値下げとして数える(一覧の表と同じ扱い、Issue #124)。
     let maxSoFar = -Infinity;
@@ -3397,10 +3400,10 @@ function appendNewArrivalsSection(container) {
   const released = rows.filter((r) => r.release_date);
   const byProduct = new Map();
   for (const r of released) {
-    const cur = byProduct.get(r.product_id);
+    const cur = byProduct.get(baseProductId(r.product_id));
     // 商品の発売日は「新作」の色を優先(新色だけの商品は新色の日)。
     const better = !cur || (r.release_kind === "new" && cur.kind !== "new") || (r.release_kind === cur.kind && r.release_date < cur.releaseDate);
-    if (better) byProduct.set(r.product_id, { product_id: r.product_id, name: r.name, kind: r.release_kind, releaseDate: r.release_date, price: r.first_price });
+    if (better) byProduct.set(baseProductId(r.product_id), { product_id: r.product_id, name: r.name, kind: r.release_kind, releaseDate: r.release_date, price: r.first_price });
   }
   const tracked = releaseToDiscount([...byProduct.values()]);
   const limitedDays = tracked.filter((t) => t.limited).map((t) => t.limited.days);
@@ -3526,13 +3529,15 @@ async function main() {
   rowsByProduct = new Map();
   for (const list of olderChangePoints.values()) for (const raw of list) {
     const r = normalizeListingRow(raw);
-    if (!rowsByProduct.has(r.product_id)) rowsByProduct.set(r.product_id, []);
-    rowsByProduct.get(r.product_id).push(r);
+    const key = baseProductId(r.product_id);
+    if (!rowsByProduct.has(key)) rowsByProduct.set(key, []);
+    rowsByProduct.get(key).push(r);
   }
   for (const raw of data) {
     const r = normalizeListingRow(raw);
-    if (!rowsByProduct.has(r.product_id)) rowsByProduct.set(r.product_id, []);
-    rowsByProduct.get(r.product_id).push(r);
+    const key = baseProductId(r.product_id);
+    if (!rowsByProduct.has(key)) rowsByProduct.set(key, []);
+    rowsByProduct.get(key).push(r);
   }
   statusEl.textContent = "";
   renderUpdated(data);
