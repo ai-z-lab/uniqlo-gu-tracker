@@ -70,3 +70,8 @@ test('年の書かれていない、記事の46日以上先の発売日だけの
   const withYear = [{ title: 'GU「スヌーピー」コラボが2027年2月7日発売', source: 'C', url: 'https://c.example/3', published_at: '2026-12-11T00:00:00Z' }];
   assert.equal(newsRowsFromItems(withYear, entries).length, 1);
 });
+
+test('年つきの日付の中の月日を、別の発売日として読まない', () => {
+  assert.deepEqual(extractReleaseDates('GU「スヌーピー」コラボが2027年12月20日発売', '2026-12-01T00:00:00Z'), ['2027-12-20']);
+  assert.deepEqual(extractReleaseDates('ユニクロとTheoryがコラボ！新しいダウンが2027年1月1日発売', '2026-12-10T00:00:00Z'), ['2027-01-01']);
+});

@@ -97,8 +97,11 @@ export function extractReleaseDates(title, publishedAt) {
   const pubMs = Date.parse(publishedAt);
   if (!Number.isFinite(pubMs)) return [];
   const dates = [];
+  // 「2027年12月20日」の中の「12月20日」を、年のない日付として二重に読まない。
+  const yearSpans = [...text.matchAll(DATE_PATTERNS[0].re)].map((m) => [m.index, m.index + m[0].length]);
   for (const p of DATE_PATTERNS) {
     for (const m of text.matchAll(p.re)) {
+      if (p !== DATE_PATTERNS[0] && yearSpans.some(([a, b]) => m.index >= a && m.index < b)) continue;
       const end = m.index + m[0].length;
       const tail = text.slice(end, end + 14);
       RELEASE_WORD.lastIndex = 0;
