@@ -3499,7 +3499,7 @@ async function probeNewArrivals() {
     const url = `${origin}/jp/api/commerce/v5/ja/products/search?httpFailure=true`;
     console.log(`::group::new-arrivals ${brand}`);
     for (const flag of flags) {
-      for (const gender of [null, ...(brand === 'uniqlo' ? [1071, 1072, 1073, 1074] : [2256, 2257, 2258])]) {
+      for (const gender of [null]) {
         try {
           const body = await postJson(url, { ...(gender ? { genderIds: [gender] } : {}), flagCodes: [flag], offset: 0, limit: 1 }, referer);
           console.log(`  ${flag} gender=${gender ?? 'なし'} total=${body?.result?.pagination?.total}`);
@@ -3507,6 +3507,14 @@ async function probeNewArrivals() {
           console.log(`  ${flag} gender=${gender}: ${err.message}`);
         }
         await sleep(REQUEST_DELAY_MS);
+      }
+    }
+    for (const [code, pg] of (brand === 'uniqlo' ? [['E450536-000', '00'], ['E487939-000', '00'], ['E484249-000', '00']] : [['E351181-000', '00']])) {
+      try {
+        const d = await getJson(`${origin}/jp/api/commerce/v5/ja/products/${code}/price-groups/${pg}/details?includeModelSize=false&httpFailure=true`, productPageUrl(brand, code, pg));
+        console.log(`  旧商品 ${code} ${d?.result?.name} productLifeCycleData: ${JSON.stringify(d?.result?.productLifeCycleData ?? null).slice(0, 600)}`);
+      } catch (err) {
+        console.log(`  旧商品 ${code} 失敗: ${err.message}`);
       }
     }
     for (const flag of flags) {
@@ -3532,6 +3540,7 @@ async function probeNewArrivals() {
           console.log(`    details keys: ${Object.keys(r).join(', ')}`);
           console.log(`    details.representative: ${JSON.stringify(r.representative ?? null).slice(0, 700)}`);
           console.log(`    details.breadcrumbs: ${JSON.stringify(r.breadcrumbs ?? null).slice(0, 300)}`);
+          console.log(`    details.productLifeCycleData: ${JSON.stringify(r.productLifeCycleData ?? null).slice(0, 600)}`);
         } catch (err) {
           console.log(`    details 失敗: ${err.message}`);
         }
