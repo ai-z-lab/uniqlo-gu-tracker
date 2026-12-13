@@ -52,3 +52,17 @@ test('RSS を読み、記事をコラボと発売日に結ぶ', () => {
   assert.equal(merged.articles.length, 1);
   assert.equal(merged.first_seen_at, '2026-12-10T00:00:00Z');
 });
+
+test('年の書かれていない、記事の46日以上先の発売日だけの行は捨てる', () => {
+  const entries = [{ brand: 'gu', key: 'peanuts', label: 'ピーナッツ', terms: ['スヌーピー'], match_lines: [], match_names: [] }];
+  const far = [{ title: '【GU】「スヌーピー」新作コレクションが2月7日発売', source: 'A', url: 'https://a.example/1', published_at: '2026-12-11T00:00:00Z' }];
+  assert.equal(newsRowsFromItems(far, entries).length, 0);
+  const near = [...far, { title: 'GU「スヌーピー」新作、2月7日発売へ', source: 'B', url: 'https://b.example/2', published_at: '2027-01-20T00:00:00Z' }];
+  const rows = newsRowsFromItems(near, entries);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].release_date, '2027-02-07');
+  assert.equal(rows[0].articles.length, 2);
+  assert.equal('near' in rows[0], false);
+  const withYear = [{ title: 'GU「スヌーピー」コラボが2027年2月7日発売', source: 'C', url: 'https://c.example/3', published_at: '2026-12-11T00:00:00Z' }];
+  assert.equal(newsRowsFromItems(withYear, entries).length, 1);
+});

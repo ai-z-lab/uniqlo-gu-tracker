@@ -156,6 +156,8 @@ export function parseRss(xml) {
   return items;
 }
 
+const FAR_AHEAD_DAYS = 45;
+
 // 記事 → (ブランド, コラボ, 発売日)ごとの行。
 export function newsRowsFromItems(items, entries) {
   const rows = new Map();
@@ -177,7 +179,13 @@ export function newsRowsFromItems(items, entries) {
           match_lines: e.match_lines ?? [],
           match_names: e.match_names ?? [],
           articles: [],
+          near: false,
         };
+        // 年の書かれていない日付が記事の46日以上先なら、古い記事が今の日付で載り直した
+        // ものと見分けられない(2月7日の記事が12月に出て来年2月と読めてしまう)。
+        // そういう記事だけの行は捨て、近い時期の記事が1本でもある行だけ残す。
+        const ahead = (Date.parse(`${release_date}T00:00:00Z`) - Date.parse(`${jstDay(Date.parse(item.published_at))}T00:00:00Z`)) / DAY_MS;
+        if (/20\d\d年/.test(item.title.normalize('NFKC')) || ahead <= FAR_AHEAD_DAYS) row.near = true;
         if (!row.articles.some((a) => normalizeText(a.title) === norm)) {
           row.articles.push({ title: item.title, source: item.source, url: item.url, published_at: item.published_at });
         }
@@ -185,7 +193,7 @@ export function newsRowsFromItems(items, entries) {
       }
     }
   }
-  return [...rows.values()];
+  return [...rows.values()].filter((r) => r.near).map(({ near, ...r }) => r);
 }
 
 const MAX_ARTICLES = 8;
