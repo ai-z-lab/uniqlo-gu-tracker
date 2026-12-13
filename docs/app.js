@@ -81,7 +81,9 @@ const DATE_BUCKET = {
 };
 const DAY_BUCKET = {
   keyOf: (jstDay) => jstDay,
-  labelOf: (jstDay) => formatJstDayLabel(jstDay),
+  // 曜日を付ける。値下げは火曜にまとまるので、曜日があれば0件の日を並べなくても
+  // 動きの有無が読める(#127、本人の判断)。
+  labelOf: (jstDay) => `${formatJstDayLabel(jstDay)}(${weekdayJaOf(jstDay)})`,
   countLabelOf: (jstDay) => `${formatJstDayLabel(jstDay)}に確認 `,
 };
 
@@ -453,20 +455,9 @@ function groupProductsByDate(products, dateOf, bucket = DAY_BUCKET) {
     if (!key) continue;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+  // 動きがあった日(週)だけを並べる。以前は0件の日も埋めていたが、0件のチップが
+  // 並ぶと読みにくい。日単位のラベルには曜日が入る(#127)。
   const keys = [...counts.keys()].sort((a, b) => (b < a ? -1 : 1));
-  // 日単位のときは、変動が0件だった日も0件のチップとして並べる。日が飛ぶと
-  // 「その日は動きが無かった」のか「巡回できていない」のかが見分けられない。
-  if (bucket === DAY_BUCKET && keys.length > 0) {
-    const filled = [];
-    let cursor = new Date(`${keys[0]}T00:00:00Z`);
-    for (let i = 0; i < 14; i += 1) {
-      const key = cursor.toISOString().slice(0, 10);
-      if (key < keys[keys.length - 1]) break;
-      filled.push({ key, label: bucket.labelOf(key), count: counts.get(key) ?? 0 });
-      cursor = new Date(cursor.getTime() - 24 * 60 * 60 * 1000);
-    }
-    return filled;
-  }
   return keys.slice(0, 14).map((key) => ({ key, label: bucket.labelOf(key), count: counts.get(key) }));
 }
 
@@ -1417,7 +1408,8 @@ function appendDateFilter(container, entries, { selected, onSelect }) {
     btn.className = "date-chip";
     // dataset は文字列しか持てないので、「すべて」は空文字で表す。
     btn.dataset.date = chip.key ?? "";
-    btn.textContent = chip.count === null ? chip.label : `${chip.label}(${chip.count})`;
+    // 件数は「34件」と書き、ラベルの(火)などの括弧と混ざらないようにする(#127)。
+    btn.textContent = chip.count === null ? chip.label : `${chip.label} ${chip.count}件`;
     // 今日の日付には印を付ける。「今朝の値下げはどれか」を探す手間を省くため。
     if (chip.key && chip.key === jstDayOf(new Date())) {
       const mark = document.createElement("span");
@@ -2710,7 +2702,7 @@ function renderContent() {
         const days = [...byDay.keys()].sort((a, b) => (a < b ? 1 : -1));
         days.forEach((day, i) => {
           const group = byDay.get(day);
-          appendProductGroup(groupsHost, `${dateBucket.labelOf(day)}(${weekdayJaOf(day)})`, group, {
+          appendProductGroup(groupsHost, dateBucket.labelOf(day), group, {
             breakdown: true,
             sortByStage: false,
             open: i === 0 && group.filter((p) => !p.hidden).length <= AUTO_OPEN_MAX,
