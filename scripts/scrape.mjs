@@ -3490,61 +3490,67 @@ async function probeSearchShape() {
 // 実行: debug_url に new-arrivals-probe
 const NEW_ARRIVALS_PROBE_TOKEN = 'new-arrivals-probe';
 async function probeNewArrivals() {
-  const flagCandidates = ['new', 'newArrival', 'newArrivals', 'newItem', 'newProduct', 'comingSoon', 'coming_soon', 'comingsoon', 'preOrder', 'preorder', 'reservation', 'resale', 'newColor', 'newColorPattern', 'salesStartSoon'];
-  const dateKey = /date|sale|release|start|launch|arrival|coming|order|reserv|period/i;
+  const flags = ['salesStart', 'newSKU', 'comingSoon', 'preSales', 'reSale'];
+  const ts = (n) => (n ? new Date(n * 1000).toISOString() : n);
+  const flagDump = (list) => (list ?? []).filter((f) => f.code !== 'unisex' && f.code !== 'extraLargeStoreOnly').map((f) => `${f.code}:${f.name}[${ts(f.effectiveTime?.start)}〜${ts(f.effectiveTime?.end)}]${f.nameWording ? JSON.stringify(f.nameWording) : ''}`).join(', ');
   for (const brand of ['uniqlo', 'gu']) {
     const origin = brandOrigin(brand);
     const referer = listingPageUrl(brand);
     const url = `${origin}/jp/api/commerce/v5/ja/products/search?httpFailure=true`;
-    const genderIds = [brand === 'uniqlo' ? 1071 : 2256];
     console.log(`::group::new-arrivals ${brand}`);
-    try {
-      const body = await postJson(url, { genderIds, offset: 0, limit: 1 }, referer);
-      console.log(`フラグなし total=${body?.result?.pagination?.total}`);
-      const agg = body?.result?.aggregations ?? {};
-      console.log(`aggregations keys: ${Object.keys(agg).join(', ')}`);
-      console.log(`aggregations.flags: ${JSON.stringify(agg.flags ?? null).slice(0, 3000)}`);
-    } catch (err) {
-      console.log(`基準の取得失敗: ${err.message}`);
-    }
-    const hits = [];
-    for (const flag of flagCandidates) {
-      try {
-        const body = await postJson(url, { genderIds, flagCodes: [flag], offset: 0, limit: 3 }, referer);
-        const total = body?.result?.pagination?.total;
-        const items = body?.result?.items ?? [];
-        console.log(`  flagCodes=[${flag}] -> total=${total} ${items.slice(0, 3).map((i) => `${i.productId} ${i.name} / ${JSON.stringify(i?.representative?.flags ?? i?.flags ?? null).slice(0, 300)}`).join(' | ')}`);
-        if (items.length) hits.push({ flag, item: items[0] });
-      } catch (err) {
-        console.log(`  flagCodes=[${flag}]: ${err.message}`);
-      }
-      await sleep(REQUEST_DELAY_MS);
-    }
-    for (const { flag, item } of hits.slice(0, 4)) {
-      console.log(`--- ${flag} 先頭 ${item.productId} ${item.name}`);
-      console.log(`item keys: ${Object.keys(item).join(', ')}`);
-      console.log(`item: ${JSON.stringify(item).slice(0, 2500)}`);
-      const pg = item.priceGroup ?? '00';
-      for (const [label, u] of [
-        ['details', `${origin}/jp/api/commerce/v5/ja/products/${item.productId}/price-groups/${pg}/details?includeModelSize=false&httpFailure=true`],
-        ['l2s', `${origin}/jp/api/commerce/v5/ja/products/${item.productId}/price-groups/${pg}/l2s?withPrices=true&withMemberPricing=true&httpFailure=true`],
-      ]) {
+    for (const flag of flags) {
+      for (const gender of [null, ...(brand === 'uniqlo' ? [1071, 1072, 1073, 1074] : [2256, 2257, 2258])]) {
         try {
-          const b = await getJson(u, productPageUrl(brand, item.productId, pg));
-          const found = [];
-          const walk = (v, p) => {
-            if (found.length > 40) return;
-            if (v && typeof v === 'object') {
-              for (const [k, c] of Object.entries(v)) walk(c, `${p}.${k}`);
-            } else if (dateKey.test(p) || (typeof v === 'string' && /販売|発売|予定|上旬|中旬|下旬|\d{4}-\d{2}-\d{2}/.test(v))) {
-              found.push(`${p}=${JSON.stringify(v).slice(0, 160)}`);
-            }
-          };
-          walk(b?.result, 'result');
-          console.log(`  ${label}: ${found.join(' ; ') || '(該当なし)'}`);
-          if (label === 'l2s') console.log(`  l2s[0]: ${JSON.stringify(b?.result?.l2s?.[0] ?? null).slice(0, 1500)}`);
+          const body = await postJson(url, { ...(gender ? { genderIds: [gender] } : {}), flagCodes: [flag], offset: 0, limit: 1 }, referer);
+          console.log(`  ${flag} gender=${gender ?? 'なし'} total=${body?.result?.pagination?.total}`);
         } catch (err) {
-          console.log(`  ${label} 失敗: ${err.message}`);
+          console.log(`  ${flag} gender=${gender}: ${err.message}`);
+        }
+        await sleep(REQUEST_DELAY_MS);
+      }
+    }
+    for (const flag of flags) {
+      let items = [];
+      try {
+        const body = await postJson(url, { flagCodes: [flag], offset: 0, limit: 100 }, referer);
+        items = body?.result?.items ?? [];
+      } catch (err) {
+        console.log(`${flag} 一覧失敗: ${err.message}`);
+        continue;
+      }
+      // 代表フラグの名前(近日販売予定の「12月中旬」など)の内訳
+      const names = new Map();
+      for (const it of items) for (const f of it?.representative?.flags?.productFlags ?? []) names.set(`${f.code}:${f.name}`, (names.get(`${f.code}:${f.name}`) ?? 0) + 1);
+      console.log(`--- ${flag} 先頭100件の代表フラグ: ${[...names].map(([k, v]) => `${k}×${v}`).join(', ')}`);
+      for (const item of items.slice(0, 3)) {
+        const pg = item.priceGroup ?? '00';
+        console.log(`  ${item.productId}/${pg} ${item.name} gender=${item.genderName} 価格=${JSON.stringify(item.prices).slice(0, 200)}`);
+        console.log(`    代表: ${flagDump(item?.representative?.flags?.productFlags)} / price: ${JSON.stringify(item?.representative?.flags?.priceFlags ?? []).slice(0, 200)}`);
+        try {
+          const d = await getJson(`${origin}/jp/api/commerce/v5/ja/products/${item.productId}/price-groups/${pg}/details?includeModelSize=false&httpFailure=true`, productPageUrl(brand, item.productId, pg));
+          const r = d?.result ?? {};
+          console.log(`    details keys: ${Object.keys(r).join(', ')}`);
+          console.log(`    details.representative: ${JSON.stringify(r.representative ?? null).slice(0, 700)}`);
+          console.log(`    details.breadcrumbs: ${JSON.stringify(r.breadcrumbs ?? null).slice(0, 300)}`);
+        } catch (err) {
+          console.log(`    details 失敗: ${err.message}`);
+        }
+        await sleep(REQUEST_DELAY_MS);
+        try {
+          const b = await getJson(`${origin}/jp/api/commerce/v5/ja/products/${item.productId}/price-groups/${pg}/l2s?withPrices=true&withMemberPricing=true&httpFailure=true`, productPageUrl(brand, item.productId, pg));
+          const l2s = b?.result?.l2s ?? [];
+          const byCode = new Map();
+          for (const l2 of l2s) {
+            const key = `${l2.communicationCode?.split('-')[0]} color=${l2.color?.displayCode} sales=${l2.sales}/${l2.salesType} ${flagDump(l2.flags?.productFlags)} ${JSON.stringify(l2.flags?.priceFlags ?? []).slice(0, 120)}`;
+            byCode.set(key, (byCode.get(key) ?? 0) + 1);
+          }
+          console.log(`    l2s ${l2s.length}件:`);
+          for (const [k, v] of byCode) console.log(`      ${k} ×${v}`);
+          const firstId = l2s[0]?.l2Id;
+          console.log(`    prices[${firstId}]: ${JSON.stringify(b?.result?.prices?.[firstId] ?? null).slice(0, 300)}`);
+          console.log(`    l2s result keys: ${Object.keys(b?.result ?? {}).join(', ')}`);
+        } catch (err) {
+          console.log(`    l2s 失敗: ${err.message}`);
         }
         await sleep(REQUEST_DELAY_MS);
       }
