@@ -2962,10 +2962,14 @@ const HISTORY_SINCE = new Date(Date.now() - HISTORY_WINDOW_DAYS * 24 * 60 * 60 *
 async function fetchOlderChangePoints() {
   const map = new Map();
   try {
+    // 一部の色だけの値下げを見分ける列(0019)。まだ無いときは列なしで読み直す。
+    let columns = "product_id, event_type, price, list_price, currency, scraped_at, limited_price_end_date, price_type" + SCOPE_COLUMNS;
+    const probe = await supabase.from("price_change_points").select(columns).limit(1);
+    if (probe.error) columns = columns.replace(SCOPE_COLUMNS, "");
     const fetchPage = (from) =>
       supabase
         .from("price_change_points")
-        .select("product_id, event_type, price, list_price, currency, scraped_at, limited_price_end_date, price_type")
+        .select(columns)
         .lt("scraped_at", HISTORY_SINCE)
         .order("product_id", { ascending: true })
         .order("scraped_at", { ascending: true })
