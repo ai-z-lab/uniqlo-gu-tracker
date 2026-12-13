@@ -3277,8 +3277,18 @@ function releaseToDiscount(products) {
   const out = [];
   for (const p of products) {
     const history = (rowsByProduct.get(p.product_id) ?? []).slice().sort((a, b) => (a.scraped_at < b.scraped_at ? -1 : 1));
+    // GU のアプリ会員まとめ買い(1点は定価のまま会員価格の一覧に載る)は期間限定に数えない。
+    // まとめ買いのまま前より安くなったものは値下げとして数える(一覧の表と同じ扱い、Issue #124)。
+    let maxSoFar = -Infinity;
+    const classified = [];
+    for (const h of history) {
+      let type = h.event_type;
+      if (isBulkListingRow(h)) type = h.price < maxSoFar ? "markdown" : null;
+      maxSoFar = Math.max(maxSoFar, h.price);
+      if (type) classified.push({ ...h, event_type: type });
+    }
     const firstOf = (types) => {
-      const row = history.find((h) => types.has(h.event_type) && jstDayOf(h.scraped_at) >= p.releaseDate);
+      const row = classified.find((h) => types.has(h.event_type) && jstDayOf(h.scraped_at) >= p.releaseDate);
       return row ? { day: jstDayOf(row.scraped_at), price: row.price, days: daysBetweenJst(p.releaseDate, jstDayOf(row.scraped_at)) } : null;
     };
     out.push({ ...p, limited: firstOf(LIMITED_TYPES), markdown: firstOf(MARKDOWN_TYPES) });
@@ -3434,6 +3444,17 @@ function appendNewArrivalsSection(container) {
     const ul = document.createElement("ul");
     ul.className = "release-list";
     for (const g of groups) ul.appendChild(releaseLine(g));
+    section.appendChild(ul);
+  }
+
+  // 2b. 先行販売など、販売中だが新作の開始日がまだ出ていないもの(日付は埋めない)
+  const undated = rows.filter((r) => !r.release_date && r.release_kind !== "coming_soon");
+  if (undated.length) {
+    const groups = groupReleaseRows(undated, () => "undated");
+    appendReleaseHeading(section, `先行販売など(発売日はまだ出ていません) ${groups.length}件`);
+    const ul = document.createElement("ul");
+    ul.className = "release-list";
+    for (const g of groups) ul.appendChild(releaseLine(g, { showSoonDate: true }));
     section.appendChild(ul);
   }
 
