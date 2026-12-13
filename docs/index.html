@@ -1552,6 +1552,17 @@
     }
 
     footer a { color: inherit; }
+    .release-list { list-style: none; margin: 0 0 12px; padding: 0; }
+    .release-list.compact li { padding: 6px 0; border-bottom: 1px solid #eee; font-size: 0.9rem; }
+    .release-item { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid #eee; }
+    .release-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; flex: none; background: #f3f3f3; }
+    .release-body { min-width: 0; }
+    .release-name { font-weight: 600; color: inherit; }
+    .release-meta { font-size: 0.85rem; color: #555; margin-top: 2px; }
+    .release-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .release-badge { font-size: 0.75rem; padding: 1px 6px; border-radius: 4px; background: #eef2f7; color: #334; }
+    .release-badge.soon { background: #fff4e0; color: #7a4b00; }
+    .release-summary { margin: 4px 0 10px; }
   </style>
 </head>
 <body>
@@ -1601,6 +1612,6 @@
     カテゴリはUNIQLO/GU公式サイトの分類（絞り込み・パンくず）から決めています。公式の分類が取れない一部の商品だけ、商品名から推定しています。
   </footer>
 
-  <script type="module" src="./app.js?v=20261214a"></script>
+  <script type="module" src="./app.js?v=20261214b"></script>
 </body>
 </html>

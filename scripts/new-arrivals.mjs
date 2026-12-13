@@ -108,7 +108,14 @@ async function crawlBrand(brand, nowIso) {
     }
   }
 
-  const existing = await fetchExisting(brand);
+  let existing = new Map();
+  try {
+    existing = await fetchExisting(brand);
+  } catch (err) {
+    // 表がまだ無い(移行前の試し実行)ときは、前日分なしとして数えるだけにする。
+    if (!dryRun) throw err;
+    console.log(`[new-arrivals] 前日までの記録を読めませんでした(試し実行なので続けます): ${err.message}`);
+  }
   const existingByProduct = new Map();
   for (const r of existing.values()) if (r.official_category) existingByProduct.set(r.product_id, r);
 
