@@ -3711,6 +3711,14 @@ async function main() {
       await probeDetailShape();
       return;
     }
+    // 新作の記録(new-arrivals.mjs)を書き込まずに試す。新しいワークフローは main に入るまで
+    // 手動で動かせないので、こちらから呼べるようにしておく。
+    if (token === 'new-arrivals-dry') {
+      const { spawnSync } = await import('node:child_process');
+      const r = spawnSync(process.execPath, ['new-arrivals.mjs'], { cwd: SCRIPT_DIR, stdio: 'inherit', env: { ...process.env, DRY_RUN: '1' } });
+      if (r.status !== 0) process.exitCode = r.status ?? 1;
+      return;
+    }
     if (token === NEW_ARRIVALS_PROBE_TOKEN) {
       await probeNewArrivals();
       return;
