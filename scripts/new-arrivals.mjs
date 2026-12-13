@@ -22,6 +22,8 @@ const dryRun = DRY_RUN === '1' || !supabase;
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const REQUEST_DELAY_MS = 150;
+// 同時に引く商品の数。価格の巡回と並んで動くので控えめにする。
+const CONCURRENCY = 4;
 const PAGE_SIZE = 100;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const brandOrigin = (brand) => (brand === 'gu' ? 'https://www.gu-global.com' : 'https://www.uniqlo.com');
@@ -121,7 +123,15 @@ async function crawlBrand(brand, nowIso) {
 
   const rows = [];
   let failed = 0;
-  for (const [productId, item] of items) {
+  // 商品ごとに色・サイズ(と初回だけ詳細)を引く。数百件あるので、少しずつ並べて引く。
+  const queue = [...items];
+  const worker = async () => {
+    while (queue.length) {
+      const [productId, item] = queue.shift();
+      await crawlProduct(productId, item);
+    }
+  };
+  const crawlProduct = async (productId, item) => {
     let l2sBody;
     try {
       l2sBody = await fetchWithRetry(productApi(brand, item, 'l2s?withPrices=true&withMemberPricing=true&httpFailure=true'), {
@@ -130,7 +140,7 @@ async function crawlBrand(brand, nowIso) {
     } catch (err) {
       failed += 1;
       if (failed <= 5) console.log(`[new-arrivals] ${productId} の色・サイズを取れませんでした: ${err.message}`);
-      continue;
+      return;
     }
     await sleep(REQUEST_DELAY_MS);
 
@@ -157,7 +167,8 @@ async function crawlBrand(brand, nowIso) {
     for (const row of releaseRowsFromProduct({ brand, item, l2sBody, nowIso, extra })) {
       rows.push(mergeReleaseRow(existing.get(`${row.product_id}|${row.color_code}`), row));
     }
-  }
+  };
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
   if (failed > 0) console.log(`::warning title=new-arrivals::${brand} 色・サイズを取れなかった商品 ${failed}件(明日また引きます)`);
   return { rows, productCount: items.size };
 }
