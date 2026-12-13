@@ -4,25 +4,48 @@
 // ものだけを使う。日付の無い見出しや、予約開始だけの見出しは使わない(推定で埋めない)。
 
 // 見比べ用に揃える: 全角半角をそろえ、大文字にし、空白と記号を外す。
+const SEPARATORS = /[\s・･:：'’"“”「」『』【】()（）\[\]〈〉《》.,、。!！?？＆&\/\\=＝_~〜-]/g;
+
 export function normalizeText(s) {
   return String(s ?? '')
     .normalize('NFKC')
     .toUpperCase()
-    .replace(/[\s・･:：'’"“”「」『』【】()（）\[\]〈〉《》.,、。!！?？＆&\/\\=＝_~〜-]/g, '');
+    .replace(SEPARATORS, '');
 }
 
-// 英字で終わる(始まる)名前は、前後が英字なら別の語とみなす(UNIQLO U と UNIQLO UT など)。
-export function containsTerm(normalizedText, term) {
+// 記号・空白を詰めた文字列と、各文字の前に区切り(空白・記号)があったか。
+function compactWithGaps(text) {
+  const spaced = String(text ?? '').normalize('NFKC').toUpperCase().replace(SEPARATORS, ' ');
+  let compact = '';
+  const gap = [];
+  let pending = true;
+  for (const ch of spaced) {
+    if (/\s/.test(ch)) {
+      pending = true;
+      continue;
+    }
+    for (let k = 0; k < ch.length; k++) gap.push(k === 0 ? pending : false);
+    compact += ch;
+    pending = false;
+  }
+  gap.push(true);
+  return { compact, gap };
+}
+
+// 見出し(そのままの文)に名前が出ているか。英字で終わる(始まる)名前は、すぐ隣が英字
+// なら別の語とみなす(UNIQLO U と UNIQLO UT など)。間に空白や記号があれば別の語として
+// 扱うので、「UNIQLO and JW ANDERSON」の JW ANDERSON は見つかる。
+export function containsTerm(text, term) {
   const t = normalizeText(term);
   if (!t) return false;
+  const { compact, gap } = compactWithGaps(text);
   let from = 0;
   for (;;) {
-    const i = normalizedText.indexOf(t, from);
+    const i = compact.indexOf(t, from);
     if (i < 0) return false;
-    const before = normalizedText[i - 1] ?? '';
-    const after = normalizedText[i + t.length] ?? '';
-    const okBefore = !/[A-Z]/.test(t[0]) || !/[A-Z]/.test(before);
-    const okAfter = !/[A-Z0-9]/.test(t[t.length - 1]) || !/[A-Z]/.test(after);
+    const j = i + t.length;
+    const okBefore = !/[A-Z0-9]/.test(t[0]) || gap[i] || !/[A-Z]/.test(compact[i - 1] ?? '');
+    const okAfter = !/[A-Z0-9]/.test(t[t.length - 1]) || gap[j] || !/[A-Z]/.test(compact[j] ?? '');
     if (okBefore && okAfter) return true;
     from = i + 1;
   }
@@ -168,7 +191,7 @@ export function newsRowsFromItems(items, entries) {
     if (dates.length === 0) continue;
     for (const e of entries) {
       if (!mentionsBrand(item.title, e.brand)) continue;
-      if (!e.terms.some((t) => containsTerm(norm, t))) continue;
+      if (!e.terms.some((t) => containsTerm(item.title, t))) continue;
       for (const release_date of dates) {
         const id = `${e.brand}|${e.key}|${release_date}`;
         const row = rows.get(id) ?? {

@@ -28,9 +28,13 @@ test('ブランドの判定(GUCCI は GU にしない)', () => {
 });
 
 test('名前の一致(UNIQLO U と UNIQLO UT を分ける)', () => {
-  assert.equal(containsTerm(normalizeText('UNIQLO UTの新作'), 'Uniqlo U'), false);
-  assert.equal(containsTerm(normalizeText('Uniqlo U 2027春夏'), 'Uniqlo U'), true);
-  assert.equal(containsTerm(normalizeText('ユニクロとJW ANDERSON'), 'JW ANDERSON'), true);
+  assert.equal(containsTerm('UNIQLO UTの新作', 'Uniqlo U'), false);
+  assert.equal(containsTerm('Uniqlo U 2027春夏', 'Uniqlo U'), true);
+  assert.equal(containsTerm('ユニクロとJW ANDERSON', 'JW ANDERSON'), true);
+  assert.equal(containsTerm('UNIQLO and JW ANDERSON、12月11日発売', 'JW ANDERSON'), true);
+  assert.equal(containsTerm('JW ANDERSON COLLECTION', 'JW ANDERSON'), true);
+  assert.equal(containsTerm('ユニクロ「UNIQLO:C」新作', 'UNIQLO : C'), true);
+  assert.equal(containsTerm('UNIQLOUTの新作', 'Uniqlo U'), false);
 });
 
 test('UT のライン名から探す名前を作る', () => {

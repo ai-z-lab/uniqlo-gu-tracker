@@ -3260,23 +3260,36 @@ async function fetchCollabNews() {
 }
 
 // scripts/collab-news-lib.mjs の normalizeText / containsTerm と同じ決まり。
+const COLLAB_SEPARATORS = /[\s・･:：'’"“”「」『』【】()（）\[\]〈〉《》.,、。!！?？＆&\/\\=＝_~〜-]/g;
 function normalizeCollabText(s) {
-  return String(s ?? "")
-    .normalize("NFKC")
-    .toUpperCase()
-    .replace(/[\s・･:：'’"“”「」『』【】()（）\[\]〈〉《》.,、。!！?？＆&\/\\=＝_~〜-]/g, "");
+  return String(s ?? "").normalize("NFKC").toUpperCase().replace(COLLAB_SEPARATORS, "");
 }
-function containsCollabTerm(normalizedText, term) {
+// 英字で終わる(始まる)名前は、すぐ隣が英字なら別の語とみなす(UNIQLO U と UNIQLO UT)。
+// 間に空白や記号があれば別の語として扱う。
+function containsCollabTerm(text, term) {
   const t = normalizeCollabText(term);
   if (!t) return false;
+  const spaced = String(text ?? "").normalize("NFKC").toUpperCase().replace(COLLAB_SEPARATORS, " ");
+  let compact = "";
+  const gap = [];
+  let pending = true;
+  for (const ch of spaced) {
+    if (/\s/.test(ch)) {
+      pending = true;
+      continue;
+    }
+    for (let k = 0; k < ch.length; k++) gap.push(k === 0 ? pending : false);
+    compact += ch;
+    pending = false;
+  }
+  gap.push(true);
   let from = 0;
   for (;;) {
-    const i = normalizedText.indexOf(t, from);
+    const i = compact.indexOf(t, from);
     if (i < 0) return false;
-    const before = normalizedText[i - 1] ?? "";
-    const after = normalizedText[i + t.length] ?? "";
-    const okBefore = !/[A-Z]/.test(t[0]) || !/[A-Z]/.test(before);
-    const okAfter = !/[A-Z0-9]/.test(t[t.length - 1]) || !/[A-Z]/.test(after);
+    const j = i + t.length;
+    const okBefore = !/[A-Z0-9]/.test(t[0]) || gap[i] || !/[A-Z]/.test(compact[i - 1] ?? "");
+    const okAfter = !/[A-Z0-9]/.test(t[t.length - 1]) || gap[j] || !/[A-Z]/.test(compact[j] ?? "");
     if (okBefore && okAfter) return true;
     from = i + 1;
   }
@@ -3285,12 +3298,11 @@ function containsCollabTerm(normalizedText, term) {
 // その商品(名前とライン名)に当てはまるコラボの発売日(新しい順)。
 function collabNewsForProduct(brand, name, lineLabels) {
   const lines = new Set((lineLabels ?? []).map(normalizeCollabText));
-  const normName = normalizeCollabText(name);
   return collabNews.filter(
     (n) =>
       n.brand === brand &&
       ((n.match_lines ?? []).some((l) => lines.has(normalizeCollabText(l))) ||
-        (n.match_names ?? []).some((m) => containsCollabTerm(normName, m)))
+        (n.match_names ?? []).some((m) => containsCollabTerm(name, m)))
   );
 }
 
@@ -3478,8 +3490,12 @@ function appendOlderCollabStats(section, officialByProduct) {
     // 窓より前の変化点には商品名・ブランドがないので、price_events の行から取る。
     const r0 = history.find((h) => h.brand && h.product_name);
     if (!r0 || r0.brand !== state.brand) continue;
-    if (state.gender && r0.gender !== state.gender) continue;
-    if (state.category && r0.category !== state.category) continue;
+    // 一覧(buildIndex)と同じく、男女兼用は男性・女性の両方に入れ、カテゴリが空なら既定値。
+    const gender = r0.gender || "unknown";
+    const genderKeys = gender === "unisex" ? ["men", "women"] : [gender];
+    if (state.gender !== "all" && !genderKeys.includes(state.gender)) continue;
+    const category = r0.category || (r0.brand === "gu" ? "グッズ・その他" : "その他");
+    if (state.category && category !== state.category) continue;
     const firstDay = history.reduce((m, h) => (jstDayOf(h.scraped_at) < m ? jstDayOf(h.scraped_at) : m), jstDayOf(history[0].scraped_at));
     const labels = [...(productLines.get(r0.product_id) ?? [])];
     const hits = collabNewsForProduct(r0.brand, r0.product_name, labels)
