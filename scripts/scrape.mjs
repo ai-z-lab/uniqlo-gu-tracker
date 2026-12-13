@@ -3486,6 +3486,73 @@ async function probeSearchShape() {
 }
 
 
+// 新作・近日販売予定・予約の一覧を、どの指定で引けるか／発売日がどこにあるかを調べる診断。
+// 実行: debug_url に new-arrivals-probe
+const NEW_ARRIVALS_PROBE_TOKEN = 'new-arrivals-probe';
+async function probeNewArrivals() {
+  const flagCandidates = ['new', 'newArrival', 'newArrivals', 'newItem', 'newProduct', 'comingSoon', 'coming_soon', 'comingsoon', 'preOrder', 'preorder', 'reservation', 'resale', 'newColor', 'newColorPattern', 'salesStartSoon'];
+  const dateKey = /date|sale|release|start|launch|arrival|coming|order|reserv|period/i;
+  for (const brand of ['uniqlo', 'gu']) {
+    const origin = brandOrigin(brand);
+    const referer = listingPageUrl(brand);
+    const url = `${origin}/jp/api/commerce/v5/ja/products/search?httpFailure=true`;
+    const genderIds = [brand === 'uniqlo' ? 1071 : 2256];
+    console.log(`::group::new-arrivals ${brand}`);
+    try {
+      const body = await postJson(url, { genderIds, offset: 0, limit: 1 }, referer);
+      console.log(`フラグなし total=${body?.result?.pagination?.total}`);
+      const agg = body?.result?.aggregations ?? {};
+      console.log(`aggregations keys: ${Object.keys(agg).join(', ')}`);
+      console.log(`aggregations.flags: ${JSON.stringify(agg.flags ?? null).slice(0, 3000)}`);
+    } catch (err) {
+      console.log(`基準の取得失敗: ${err.message}`);
+    }
+    const hits = [];
+    for (const flag of flagCandidates) {
+      try {
+        const body = await postJson(url, { genderIds, flagCodes: [flag], offset: 0, limit: 3 }, referer);
+        const total = body?.result?.pagination?.total;
+        const items = body?.result?.items ?? [];
+        console.log(`  flagCodes=[${flag}] -> total=${total} ${items.slice(0, 3).map((i) => `${i.productId} ${i.name} / ${JSON.stringify(i?.representative?.flags ?? i?.flags ?? null).slice(0, 300)}`).join(' | ')}`);
+        if (items.length) hits.push({ flag, item: items[0] });
+      } catch (err) {
+        console.log(`  flagCodes=[${flag}]: ${err.message}`);
+      }
+      await sleep(REQUEST_DELAY_MS);
+    }
+    for (const { flag, item } of hits.slice(0, 4)) {
+      console.log(`--- ${flag} 先頭 ${item.productId} ${item.name}`);
+      console.log(`item keys: ${Object.keys(item).join(', ')}`);
+      console.log(`item: ${JSON.stringify(item).slice(0, 2500)}`);
+      const pg = item.priceGroup ?? '00';
+      for (const [label, u] of [
+        ['details', `${origin}/jp/api/commerce/v5/ja/products/${item.productId}/price-groups/${pg}/details?includeModelSize=false&httpFailure=true`],
+        ['l2s', `${origin}/jp/api/commerce/v5/ja/products/${item.productId}/price-groups/${pg}/l2s?withPrices=true&withMemberPricing=true&httpFailure=true`],
+      ]) {
+        try {
+          const b = await getJson(u, productPageUrl(brand, item.productId, pg));
+          const found = [];
+          const walk = (v, p) => {
+            if (found.length > 40) return;
+            if (v && typeof v === 'object') {
+              for (const [k, c] of Object.entries(v)) walk(c, `${p}.${k}`);
+            } else if (dateKey.test(p) || (typeof v === 'string' && /販売|発売|予定|上旬|中旬|下旬|\d{4}-\d{2}-\d{2}/.test(v))) {
+              found.push(`${p}=${JSON.stringify(v).slice(0, 160)}`);
+            }
+          };
+          walk(b?.result, 'result');
+          console.log(`  ${label}: ${found.join(' ; ') || '(該当なし)'}`);
+          if (label === 'l2s') console.log(`  l2s[0]: ${JSON.stringify(b?.result?.l2s?.[0] ?? null).slice(0, 1500)}`);
+        } catch (err) {
+          console.log(`  ${label} 失敗: ${err.message}`);
+        }
+        await sleep(REQUEST_DELAY_MS);
+      }
+    }
+    console.log('::endgroup::');
+  }
+}
+
 // 商品詳細の返答の形を調べる診断(素材・特徴の項目名を確かめる用)。
 // 実行: debug_url に detail-shape-probe
 const DETAIL_SHAPE_PROBE_TOKEN = 'detail-shape-probe';
@@ -3627,6 +3694,10 @@ async function main() {
     }
     if (token === DETAIL_SHAPE_PROBE_TOKEN) {
       await probeDetailShape();
+      return;
+    }
+    if (token === NEW_ARRIVALS_PROBE_TOKEN) {
+      await probeNewArrivals();
       return;
     }
     if (token === SEARCH_SHAPE_PROBE_TOKEN) {
