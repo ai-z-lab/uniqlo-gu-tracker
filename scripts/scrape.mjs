@@ -23,6 +23,7 @@
 // default 3), which is how "found on the 期間限定 listing but extracted the
 // regular price" bugs get caught.
 
+import { spawn } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -3676,6 +3677,41 @@ async function exportForMuse() {
   }
 }
 
+// 新作・新色・近日販売予定の記録(new-arrivals.mjs)を別の処理として並行で動かす。
+// 本体の巡回と同じジョブで動かすが、失敗しても価格の記録には影響させない。
+// (新しいワークフローを足せないため、このジョブに相乗りしている。2026-12-14)
+function startNewArrivals({ dryRun = false } = {}) {
+  const child = spawn(process.execPath, ['new-arrivals.mjs'], {
+    cwd: SCRIPT_DIR,
+    stdio: 'inherit',
+    env: { ...process.env, ...(dryRun ? { DRY_RUN: '1' } : {}) },
+  });
+  const done = new Promise((resolve) => {
+    child.on('exit', (code) => resolve(code ?? 1));
+    child.on('error', (err) => {
+      console.log(`::warning title=new-arrivals::起動に失敗: ${err.message}`);
+      resolve(1);
+    });
+  });
+  return { child, done };
+}
+
+async function waitNewArrivals(run, maxMs) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), maxMs);
+  });
+  const result = await Promise.race([run.done, timeout]);
+  clearTimeout(timer);
+  if (result === 'timeout') {
+    console.log('::warning title=new-arrivals::時間内に終わらなかったので止めました(明日また記録します)');
+    run.child.kill('SIGTERM');
+    return 1;
+  }
+  if (result !== 0) console.log(`::warning title=new-arrivals::新作の記録が失敗しました(終了コード ${result})。価格の記録は続けています`);
+  return result;
+}
+
 async function main() {
   if (DEBUG_URL) {
     const token = DEBUG_URL.trim();
@@ -3711,12 +3747,10 @@ async function main() {
       await probeDetailShape();
       return;
     }
-    // 新作の記録(new-arrivals.mjs)を書き込まずに試す。新しいワークフローは main に入るまで
-    // 手動で動かせないので、こちらから呼べるようにしておく。
-    if (token === 'new-arrivals-dry') {
-      const { spawnSync } = await import('node:child_process');
-      const r = spawnSync(process.execPath, ['new-arrivals.mjs'], { cwd: SCRIPT_DIR, stdio: 'inherit', env: { ...process.env, DRY_RUN: '1' } });
-      if (r.status !== 0) process.exitCode = r.status ?? 1;
+    // 新作の記録(new-arrivals.mjs)だけを動かす。-dry は書き込まずに件数だけ出す。
+    if (token === 'new-arrivals' || token === 'new-arrivals-dry') {
+      const code = await waitNewArrivals(startNewArrivals({ dryRun: token.endsWith('-dry') }), 20 * 60 * 1000);
+      if (code !== 0) process.exitCode = 1;
       return;
     }
     if (token === NEW_ARRIVALS_PROBE_TOKEN) {
@@ -3760,6 +3794,9 @@ async function main() {
     console.log('No sources configured in config/sources.json — nothing to scrape.');
     return;
   }
+
+  // 新作の記録は並行で始め、価格の巡回の最後に終わりを待つ。
+  const newArrivalsRun = startNewArrivals();
 
   const totals = { discovered: 0, recorded: 0, priceChanged: 0, skipped: 0, failed: 0, emptySources: [] };
   // Shared across every source in this run — see recordExtractedProduct for why.
@@ -3839,6 +3876,8 @@ async function main() {
   } catch (err) {
     console.log(`::warning title=muse-export::書き出しに失敗: ${err?.message ?? err}`);
   }
+
+  await waitNewArrivals(newArrivalsRun, 8 * 60 * 1000);
 
   console.log(
     `Done. ${totals.discovered} discovered, ${totals.recorded} recorded ` +
