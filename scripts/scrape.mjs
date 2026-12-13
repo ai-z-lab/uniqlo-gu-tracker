@@ -3382,6 +3382,53 @@ async function probeCollabPages(browser) {
   await context.close();
 }
 
+// 発売日のお知らせ診断。公式ニュース・プレスの一覧をブラウザで開き、
+// (1) 載っている記事の見出し・日付・リンク、(2) 裏で読み込んでいるJSONのURLを出す。
+// 実行: debug_url に news-probe
+const NEWS_PROBE_TOKEN = 'news-probe';
+const NEWS_PROBE_URLS = [
+  'https://www.uniqlo.com/jp/ja/news/',
+  'https://www.uniqlo.com/jp/ja/contents/feature/',
+  'https://www.gu-global.com/jp/ja/news/',
+  'https://www.fastretailing.com/jp/group/news/',
+  'https://www.fastretailing.com/jp/group/news/uniqlo/',
+  'https://www.fastretailing.com/jp/group/news/gu/',
+];
+async function probeNewsPages(browser) {
+  const context = await browser.newContext({ userAgent: USER_AGENT, locale: 'ja-JP' });
+  const page = await context.newPage();
+  for (const url of NEWS_PROBE_URLS) {
+    console.log(`::group::news-probe ${url}`);
+    const jsons = [];
+    const onResp = async (res) => {
+      const ct = res.headers()['content-type'] || '';
+      if (ct.includes('json') || /\.json(\?|$)/.test(res.url())) jsons.push(`${res.status()} ${res.url().slice(0, 200)}`);
+    };
+    page.on('response', onResp);
+    try {
+      const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      await page.waitForTimeout(5_000);
+      for (let i = 0; i < 4; i += 1) { await page.mouse.wheel(0, 3000); await page.waitForTimeout(600); }
+      console.log(`status ${res?.status()} title: ${await page.title()} final: ${page.url()}`);
+      const links = await page.evaluate(() =>
+        [...document.querySelectorAll('a[href]')]
+          .map((a) => ({ text: (a.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 90), href: a.href }))
+          .filter((l) => l.text.length > 8)
+      );
+      const uniq = [...new Map(links.map((l) => [l.href, l])).values()];
+      console.log(`links ${uniq.length}`);
+      for (const l of uniq.slice(0, 80)) console.log(`  ${l.text} -> ${l.href}`);
+    } catch (err) {
+      console.log(`取得失敗: ${err.message}`);
+    }
+    page.off('response', onResp);
+    console.log(`json ${jsons.length}`);
+    for (const j of jsons.slice(0, 40)) console.log(`  ${j}`);
+    console.log('::endgroup::');
+  }
+  await context.close();
+}
+
 // 一覧APIの返答の形を調べる診断。ラインで絞り込む条件(facets/conditions など)が
 // 返答に含まれていないか、また絞り込みの候補になりそうな項目を総当たりで試す。
 // 実行: debug_url に search-shape-probe
@@ -3784,6 +3831,7 @@ async function main() {
     await withBrowser(async (browser) => {
       if (token === API_PROBE_TOKEN) await probeApis(browser);
       else if (token === COLLAB_PROBE_TOKEN) await probeCollabPages(browser);
+      else if (token === NEWS_PROBE_TOKEN) await probeNewsPages(browser);
       else await debugProducts(browser, DEBUG_URL);
     });
     return;
