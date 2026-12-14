@@ -121,8 +121,8 @@ export function extractReleaseDates(title, publishedAt) {
         const diff = (Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${jstDay(pubMs)}T00:00:00Z`)) / DAY_MS;
         if (diff < -60 || diff > 400) continue;
       } else iso = resolveYear(v.mo, v.d, pubMs);
-      // 見出しに書かれた年(「2020年秋冬」など)が発売日の年より前なら、昔の記事とみなす。
-      const years = [...text.matchAll(/(20\d\d)/g)].map((y) => +y[1]);
+      // 見出しに書かれた年(「2020年秋冬」「2024AW」など。「2000円」は年ではない)が発売日の年より前なら、昔の記事とみなす。
+      const years = [...text.matchAll(/(20\d\d)(?=年|\s*(?:春夏|秋冬|SS|AW|FW)(?![A-Z]))/g)].map((y) => +y[1]);
       if (iso && years.length && Math.max(...years) < +iso.slice(0, 4)) continue;
       if (iso && !dates.includes(iso)) dates.push(iso);
     }

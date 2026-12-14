@@ -2963,7 +2963,9 @@ async function fetchOlderChangePoints() {
   const map = new Map();
   try {
     // 一部の色だけの値下げを見分ける列(0019)。まだ無いときは列なしで読み直す。
-    let columns = "product_id, event_type, price, list_price, currency, scraped_at, limited_price_end_date, price_type" + SCOPE_COLUMNS;
+    // 商品名・ブランド・性別・カテゴリは、窓より前にしか記録のないコラボ商品を
+    // ニュースの発売日と結ぶのに使う(それより前のコラボの集計)。
+    let columns = "product_id, event_type, price, list_price, currency, scraped_at, limited_price_end_date, price_type, product_name, brand, gender, category" + SCOPE_COLUMNS;
     const probe = await supabase.from("price_change_points").select(columns).limit(1);
     if (probe.error) columns = columns.replace(SCOPE_COLUMNS, "");
     const fetchPage = (from) =>
@@ -3487,8 +3489,8 @@ function appendOlderCollabStats(section, officialByProduct) {
   const products = [];
   for (const [key, history] of rowsByProduct) {
     if (officialByProduct.has(key)) continue;
-    // 窓より前の変化点には商品名・ブランドがないので、price_events の行から取る。
-    const r0 = history.find((h) => h.brand && h.product_name);
+    // 商品名・ブランドは一番新しい記録から取る(窓より前の変化点にもある)。
+    const r0 = history.findLast((h) => h.brand && h.product_name);
     if (!r0 || r0.brand !== state.brand) continue;
     // 一覧(buildIndex)と同じく、男女兼用は男性・女性の両方に入れ、カテゴリが空なら既定値。
     const gender = r0.gender || "unknown";

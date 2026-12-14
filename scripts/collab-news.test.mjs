@@ -75,3 +75,8 @@ test('年つきの日付の中の月日を、別の発売日として読まな�
   assert.deepEqual(extractReleaseDates('GU「スヌーピー」コラボが2027年12月20日発売', '2026-12-01T00:00:00Z'), ['2027-12-20']);
   assert.deepEqual(extractReleaseDates('ユニクロとTheoryがコラボ！新しいダウンが2027年1月1日発売', '2026-12-10T00:00:00Z'), ['2027-01-01']);
 });
+
+test('「2000円」のような値段を年として読まない', () => {
+  assert.deepEqual(extractReleaseDates('GU×ちいかわ、12月11日発売！全品2000円以下', '2026-12-10T00:00:00Z'), ['2026-12-11']);
+  assert.deepEqual(extractReleaseDates('ユニクロ×マリメッコ 2020AWコレクション、11月27日発売', '2026-11-20T00:00:00Z'), []);
+});
