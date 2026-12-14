@@ -3490,7 +3490,10 @@ function appendOlderCollabStats(section, officialByProduct) {
   for (const [key, history] of rowsByProduct) {
     if (officialByProduct.has(key)) continue;
     // 商品名・ブランドは一番新しい記録から取る(窓より前の変化点にもある)。
-    const r0 = history.findLast((h) => h.brand && h.product_name);
+    // (rowsByProduct の並びは記録の新旧の順ではないので、日時で選ぶ)
+    const r0 = history
+      .filter((h) => h.brand && h.product_name)
+      .reduce((best, h) => (!best || h.scraped_at > best.scraped_at ? h : best), null);
     if (!r0 || r0.brand !== state.brand) continue;
     // 一覧(buildIndex)と同じく、男女兼用は男性・女性の両方に入れ、カテゴリが空なら既定値。
     const gender = r0.gender || "unknown";
