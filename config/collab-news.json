@@ -1,0 +1,483 @@
+{
+  "note": "コラボの発売日をニュースの見出しから拾うための一覧。terms は見出しで探す名前、match_lines は商品のライン名(product_lines)、match_names は商品名に含まれる文字。UT のライン名は巡回が product_lines から自動で足す。",
+  "entries": [
+    {
+      "brand": "uniqlo",
+      "key": "uniqlo-c",
+      "label": "UNIQLO : C",
+      "terms": [
+        "UNIQLO : C",
+        "ユニクロ : シー",
+        "ユニクロ シー",
+        "クレア・ワイト・ケラー"
+      ],
+      "match_lines": [
+        "UNIQLO : C"
+      ],
+      "match_names": [
+        "UNIQLO : C"
+      ]
+    },
+    {
+      "brand": "uniqlo",
+      "key": "jw-anderson",
+      "label": "UNIQLO and JW ANDERSON",
+      "terms": [
+        "JW ANDERSON",
+        "JWアンダーソン",
+        "J.W.アンダーソン",
+        "JW アンダーソン"
+      ],
+      "match_lines": [
+        "UNIQLO and JW ANDERSON"
+      ],
+      "match_names": [
+        "JW ANDERSON"
+      ]
+    },
+    {
+      "brand": "uniqlo",
+      "key": "uniqlo-u",
+      "label": "Uniqlo U",
+      "terms": [
+        "Uniqlo U",
+        "ユニクロ ユー",
+        "ユニクロユー"
+      ],
+      "match_lines": [
+        "Uniqlo U"
+      ],
+      "match_names": [
+        "UNIQLO U"
+      ]
+    },
+    {
+      "brand": "uniqlo",
+      "key": "princesse-tam-tam",
+      "label": "PRINCESSE tam.tam",
+      "terms": [
+        "PRINCESSE tam.tam",
+        "PRINCESSE tam tam",
+        "プリンセス タム・タム",
+        "プリンセスタムタム"
+      ],
+      "match_lines": [
+        "PRINCESSE tam tam",
+        "PRINCESSE tam.tam"
+      ],
+      "match_names": []
+    },
+    {
+      "brand": "uniqlo",
+      "key": "cecilie-bahnsen",
+      "label": "UNIQLO and Cecilie Bahnsen",
+      "terms": [
+        "Cecilie Bahnsen",
+        "セシリー バンセン",
+        "セシリー・バンセン"
+      ],
+      "match_lines": [
+        "UNIQLO and Cecilie Bahnsen"
+      ],
+      "match_names": []
+    },
+    {
+      "brand": "uniqlo",
+      "key": "comptoir",
+      "label": "COMPTOIR DES COTONNIERS",
+      "terms": [
+        "COMPTOIR DES COTONNIERS",
+        "コントワー・デ・コトニエ",
+        "コントワー デ コトニエ"
+      ],
+      "match_lines": [
+        "COMPTOIR DES COTONNIERS",
+        "UNIQLO and COMPTOIR DES COTONNIERS"
+      ],
+      "match_names": []
+    },
+    {
+      "brand": "uniqlo",
+      "key": "f-risso",
+      "label": "UNIQLO F.RISSO",
+      "terms": [
+        "F.RISSO",
+        "フランチェスコ・リッソ",
+        "Francesco Risso"
+      ],
+      "match_lines": [
+        "UNIQLO F.RISSO"
+      ],
+      "match_names": []
+    },
+    {
+      "brand": "uniqlo",
+      "key": "theory",
+      "label": "Uniqlo and Theory",
+      "terms": [
+        "Theory",
+        "セオリー"
+      ],
+      "match_lines": [
+        "Uniqlo and Theory",
+        "UNIQLO and Theory"
+      ],
+      "match_names": [
+        "THEORY"
+      ]
+    },
+    {
+      "brand": "uniqlo",
+      "key": "mame-kurogouchi",
+      "label": "UNIQLO and Mame Kurogouchi",
+      "terms": [
+        "Mame Kurogouchi",
+        "マメ クロゴウチ",
+        "マメクロゴウチ"
+      ],
+      "match_lines": [
+        "UNIQLO and Mame Kurogouchi"
+      ],
+      "match_names": []
+    },
+    {
+      "brand": "uniqlo",
+      "key": "marimekko",
+      "label": "UNIQLO and marimekko",
+      "terms": [
+        "marimekko",
+        "マリメッコ"
+      ],
+      "match_lines": [
+        "UNIQLO and marimekko"
+      ],
+      "match_names": [
+        "MARIMEKKO"
+      ]
+    },
+    {
+      "brand": "uniqlo",
+      "key": "anya-hindmarch",
+      "label": "UNIQLO and ANYA HINDMARCH",
+      "terms": [
+        "ANYA HINDMARCH",
+        "アニヤ・ハインドマーチ",
+        "アニヤ ハインドマーチ"
+      ],
+      "match_lines": [
+        "UNIQLO and ANYA HINDMARCH"
+      ],
+      "match_names": []
+    },
+    {
+      "brand": "uniqlo",
+      "key": "ines",
+      "label": "UNIQLO and INES DE LA FRESSANGE",
+      "terms": [
+        "INES DE LA FRESSANGE",
+        "イネス・ド・ラ・フレサンジュ",
+        "イネス"
+      ],
+      "match_lines": [
+        "UNIQLO and INES DE LA FRESSANGE"
+      ],
+      "match_names": []
+    },
+    {
+      "brand": "uniqlo",
+      "key": "engineered-garments-uq",
+      "label": "UNIQLO and Engineered Garments",
+      "terms": [
+        "Engineered Garments",
+        "エンジニアド ガーメンツ",
+        "エンジニアドガーメンツ"
+      ],
+      "match_lines": [
+        "UNIQLO and Engineered Garments"
+      ],
+      "match_names": []
+    },
+    {
+      "brand": "uniqlo",
+      "key": "white-mountaineering",
+      "label": "UNIQLO and White Mountaineering",
+      "terms": [
+        "White Mountaineering",
+        "ホワイトマウンテニアリング"
+      ],
+      "match_lines": [
+        "UNIQLO and White Mountaineering"
+      ],
+      "match_names": []
+    },
+    {
+      "brand": "gu",
+      "key": "chiikawa",
+      "label": "ちいかわ",
+      "terms": [
+        "ちいかわ"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ちいかわ"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "jojo",
+      "label": "ジョジョの奇妙な冒険",
+      "terms": [
+        "ジョジョ"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ジョジョ"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "one-piece",
+      "label": "ONE PIECE",
+      "terms": [
+        "ONE PIECE"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ONE PIECE"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "harry-potter",
+      "label": "ハリー・ポッター",
+      "terms": [
+        "ハリー・ポッター",
+        "ハリーポッター",
+        "Harry Potter"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ハリー・ポッター",
+        "ハリーポッター",
+        "HARRY POTTER"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "pokemon",
+      "label": "ポケモン",
+      "terms": [
+        "ポケモン",
+        "ポケットモンスター"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ポケモン",
+        "ポケットモンスター"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "sanrio",
+      "label": "サンリオキャラクターズ",
+      "terms": [
+        "サンリオ"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "サンリオ"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "disney",
+      "label": "ディズニー",
+      "terms": [
+        "ディズニー",
+        "Disney"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ディズニー",
+        "DISNEY"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "miffy",
+      "label": "ミッフィー",
+      "terms": [
+        "ミッフィー"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ミッフィー"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "peanuts",
+      "label": "ピーナッツ",
+      "terms": [
+        "スヌーピー",
+        "ピーナッツ",
+        "PEANUTS"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "スヌーピー",
+        "ピーナッツ",
+        "PEANUTS"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "engineered-garments",
+      "label": "GU × ENGINEERED GARMENTS",
+      "terms": [
+        "ENGINEERED GARMENTS",
+        "エンジニアド ガーメンツ",
+        "エンジニアドガーメンツ"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ENGINEERED GARMENTS"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "rokh",
+      "label": "GU × rokh",
+      "terms": [
+        "rokh"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ROKH"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "undercover",
+      "label": "GU × UNDERCOVER",
+      "terms": [
+        "UNDERCOVER",
+        "アンダーカバー"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "UNDERCOVER"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "risso",
+      "label": "GU × フランチェスコ・リッソ",
+      "terms": [
+        "フランチェスコ・リッソ",
+        "Francesco Risso"
+      ],
+      "match_lines": [],
+      "match_names": []
+    },
+    {
+      "brand": "gu",
+      "key": "kimetsu",
+      "label": "鬼滅の刃",
+      "terms": [
+        "鬼滅の刃"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "鬼滅の刃"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "jujutsu",
+      "label": "呪術廻戦",
+      "terms": [
+        "呪術廻戦"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "呪術廻戦"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "spy-family",
+      "label": "SPY×FAMILY",
+      "terms": [
+        "SPY×FAMILY",
+        "スパイファミリー"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "SPY×FAMILY"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "dragon-ball",
+      "label": "ドラゴンボール",
+      "terms": [
+        "ドラゴンボール"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ドラゴンボール"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "gundam",
+      "label": "ガンダム",
+      "terms": [
+        "ガンダム"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "ガンダム"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "mario",
+      "label": "スーパーマリオ",
+      "terms": [
+        "スーパーマリオ",
+        "マリオ"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "マリオ"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "kirby",
+      "label": "星のカービィ",
+      "terms": [
+        "カービィ"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "カービィ"
+      ]
+    },
+    {
+      "brand": "gu",
+      "key": "monhan",
+      "label": "モンスターハンター",
+      "terms": [
+        "モンスターハンター",
+        "モンハン"
+      ],
+      "match_lines": [],
+      "match_names": [
+        "モンスターハンター"
+      ]
+    }
+  ]
+}

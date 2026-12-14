@@ -3680,8 +3680,8 @@ async function exportForMuse() {
 // 新作・新色・近日販売予定の記録(new-arrivals.mjs)を別の処理として並行で動かす。
 // 本体の巡回と同じジョブで動かすが、失敗しても価格の記録には影響させない。
 // (新しいワークフローを足せないため、このジョブに相乗りしている。2026-12-14)
-function startNewArrivals({ dryRun = false } = {}) {
-  const child = spawn(process.execPath, ['new-arrivals.mjs'], {
+function startNewArrivals({ dryRun = false, script = 'new-arrivals.mjs' } = {}) {
+  const child = spawn(process.execPath, [script], {
     cwd: SCRIPT_DIR,
     stdio: 'inherit',
     env: { ...process.env, ...(dryRun ? { DRY_RUN: '1' } : {}) },
@@ -3689,11 +3689,11 @@ function startNewArrivals({ dryRun = false } = {}) {
   const done = new Promise((resolve) => {
     child.on('exit', (code) => resolve(code ?? 1));
     child.on('error', (err) => {
-      console.log(`::warning title=new-arrivals::起動に失敗: ${err.message}`);
+      console.log(`::warning title=${script}::起動に失敗: ${err.message}`);
       resolve(1);
     });
   });
-  return { child, done };
+  return { child, done, script };
 }
 
 async function waitNewArrivals(run, maxMs) {
@@ -3704,11 +3704,11 @@ async function waitNewArrivals(run, maxMs) {
   const result = await Promise.race([run.done, timeout]);
   clearTimeout(timer);
   if (result === 'timeout') {
-    console.log('::warning title=new-arrivals::時間内に終わらなかったので止めました(明日また記録します)');
+    console.log(`::warning title=${run.script ?? 'new-arrivals'}::時間内に終わらなかったので止めました(明日また記録します)`);
     run.child.kill('SIGTERM');
     return 1;
   }
-  if (result !== 0) console.log(`::warning title=new-arrivals::新作の記録が失敗しました(終了コード ${result})。価格の記録は続けています`);
+  if (result !== 0) console.log(`::warning title=${run.script ?? 'new-arrivals'}::記録が失敗しました(終了コード ${result})。価格の記録は続けています`);
   return result;
 }
 
@@ -3750,6 +3750,12 @@ async function main() {
     // 新作の記録(new-arrivals.mjs)だけを動かす。-dry は書き込まずに件数だけ出す。
     if (token === 'new-arrivals' || token === 'new-arrivals-dry') {
       const code = await waitNewArrivals(startNewArrivals({ dryRun: token.endsWith('-dry') }), 20 * 60 * 1000);
+      if (code !== 0) process.exitCode = 1;
+      return;
+    }
+    // コラボの発売日(collab-news.mjs)だけを動かす。-dry は書き込まずに中身を出す。
+    if (token === 'collab-news' || token === 'collab-news-dry') {
+      const code = await waitNewArrivals(startNewArrivals({ dryRun: token.endsWith('-dry'), script: 'collab-news.mjs' }), 10 * 60 * 1000);
       if (code !== 0) process.exitCode = 1;
       return;
     }
@@ -3797,6 +3803,8 @@ async function main() {
 
   // 新作の記録は並行で始め、価格の巡回の最後に終わりを待つ。
   const newArrivalsRun = startNewArrivals();
+  // コラボの発売日(ニュースの見出し)も並行で記録する。
+  const collabNewsRun = startNewArrivals({ script: 'collab-news.mjs' });
 
   const totals = { discovered: 0, recorded: 0, priceChanged: 0, skipped: 0, failed: 0, emptySources: [] };
   // Shared across every source in this run — see recordExtractedProduct for why.
@@ -3878,6 +3886,7 @@ async function main() {
   }
 
   await waitNewArrivals(newArrivalsRun, 8 * 60 * 1000);
+  await waitNewArrivals(collabNewsRun, 3 * 60 * 1000);
 
   console.log(
     `Done. ${totals.discovered} discovered, ${totals.recorded} recorded ` +
