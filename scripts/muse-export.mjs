@@ -4,6 +4,8 @@
 //
 // ここは DB にも通信にも触れない純粋な関数だけにして、テストで確かめる。
 
+import { baseProductId, markdownSiblingPrefix, limitedSiblingPrefix } from '../docs/price-groups.mjs';
+
 export const EXPORT_BUCKET = 'muse-export';
 export const EXPORT_VERSION = 1;
 
@@ -70,14 +72,18 @@ export function limitedPeriodCount(history) {
   return count;
 }
 
-export function stageLabel(history) {
+// siblingHistories: 同じ商品の別の価格グループ(/00・/01)の履歴。前日までに別グループで
+// 値下げ・期間限定があれば、その段階・回数を前に足して商品単位で数える(Issue #132)。
+export function stageLabel(history, siblingHistories = []) {
   const latest = history[history.length - 1];
   if (!latest) return null;
   if (MARKDOWN_EVENT_TYPES.has(latest.event_type)) {
-    const n = markdownStageCount(history);
+    const n = markdownStageCount(markdownSiblingPrefix(history, siblingHistories).concat(history));
     return n === 0 ? '値上げ後' : `${n}段階目`;
   }
-  if (LIMITED_EVENT_TYPES.has(latest.event_type)) return `期間限定${limitedPeriodCount(history)}回目`;
+  if (LIMITED_EVENT_TYPES.has(latest.event_type)) {
+    return `期間限定${limitedPeriodCount(limitedSiblingPrefix(history, siblingHistories).concat(history))}回目`;
+  }
   return '値上げ';
 }
 
@@ -144,9 +150,19 @@ export function buildMuseExport(rows, extras = {}, now = new Date()) {
     byProduct.get(row.product_id).push(row);
   }
 
-  const brands = {};
+  const groupsByBase = new Map();
   for (const [productId, history] of byProduct) {
     history.sort(byTime);
+    const base = baseProductId(productId);
+    if (!groupsByBase.has(base)) groupsByBase.set(base, []);
+    groupsByBase.get(base).push(productId);
+  }
+
+  const brands = {};
+  for (const [productId, history] of byProduct) {
+    const siblingHistories = (groupsByBase.get(baseProductId(productId)) ?? [])
+      .filter((id) => id !== productId)
+      .map((id) => byProduct.get(id));
     const latest = history[history.length - 1];
     const brand = latest.brand;
     if (brand !== 'uniqlo' && brand !== 'gu') continue;
@@ -167,7 +183,7 @@ export function buildMuseExport(rows, extras = {}, now = new Date()) {
       last_seen: jstMinute(latest.scraped_at),
       current: {
         ...changeOf(latest),
-        stage: stageLabel(history),
+        stage: stageLabel(history, siblingHistories),
       },
       changes: changePoints(history),
     });

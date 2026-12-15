@@ -34,11 +34,11 @@ test('タグ: 複数付いた商品を優先順で1つに決める(UNIQLO)', () 
 
 test('タグ: GU', () => {
   const t = (categories) => categoryFromTags('gu', { categories });
-  assert.equal(t(['outer']), 'アウター・パンツ');
-  assert.equal(t(['skirt']), 'アウター・パンツ');
+  assert.equal(t(['outer']), 'アウター');
+  assert.equal(t(['skirt']), 'パンツ');
   assert.equal(t(['onepiece']), 'ワンピース');
   assert.equal(t(['tops', 'roomwear']), 'トップス');
-  assert.equal(t(['roomwear', 'bottoms']), 'アウター・パンツ');
+  assert.equal(t(['roomwear', 'bottoms']), 'パンツ');
   assert.equal(t(['underwear']), 'グッズ・その他');
   assert.equal(t(['clean']), null); // きれいめ(服の種類ではない)
 });
@@ -80,7 +80,7 @@ test('パンくず: GU', () => {
   const c = (...a) => categoryFromBreadcrumbs('gu', crumbs(...a));
   assert.equal(c('tops', 'cutsewn', 'basic t-shirt'), 'トップス');
   assert.equal(c('knit-and-cardigan', 'cardigan', 'v neck'), 'トップス');
-  assert.equal(c('pantsskirt', 'pants', 'wide'), 'アウター・パンツ');
+  assert.equal(c('pantsskirt', 'pants', 'wide'), 'パンツ');
   assert.equal(c('onepiece', 'onepiece', 'long'), 'ワンピース');
   assert.equal(c('underwear', 'bra', 'wireless'), 'グッズ・その他');
   assert.equal(c('shirts and blouses', 'dress shirt', 'long'), 'トップス');

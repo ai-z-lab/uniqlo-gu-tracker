@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
+import { markdownSiblingPrefix, limitedSiblingPrefix } from "./price-groups.mjs?v=20261215a";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -98,7 +99,8 @@ const AUTO_OPEN_MAX = 30;
 // 見出しの並び順。アウターを先頭にする(Issue #112、本人の指摘「通常アウターは一番上」)。
 const CATEGORY_ORDER = {
   uniqlo: ["アウター", "トップス", "シャツ", "パンツ", "ワンピース", "ビジネス", "インナー・ルームウェア", "その他"],
-  gu: ["アウター・パンツ", "トップス", "ワンピース", "グッズ・その他"],
+  // GU もアウターとパンツを分ける(以前は「アウター・パンツ」の1つ。Issue #117・#133)。
+  gu: ["アウター", "トップス", "パンツ", "ワンピース", "グッズ・その他"],
 };
 
 // 曜日タブの「すべて」。数値(0=日〜6=土)と混ざらない値にしておく。
@@ -273,6 +275,27 @@ function fullHistoryOf(history) {
   return older ? older.concat(history) : history;
 }
 
+// 同じ商品の別の価格グループ(/00・/01)。product_id -> 窓の中の履歴(buildIndex が作る)と、
+// 商品の番号(末尾の -00 / -01 を除いたもの) -> グループの product_id の一覧。
+// 一部の色・サイズだけ別グループに分かれて値下げされたとき、そのグループを
+// 「初値下げ」「1段階目」と数えないために使う(Issue #132)。
+let historiesById = new Map();
+let groupIdsByBase = new Map();
+function siblingFullHistories(history) {
+  const id = history[0]?.product_id;
+  if (!id) return [];
+  const ids = groupIdsByBase.get(baseProductId(id)) ?? [];
+  const out = [];
+  for (const sid of ids) {
+    if (sid === id) continue;
+    const recent = historiesById.get(sid) ?? [];
+    const older = olderChangePoints.get(sid) ?? [];
+    const full = older.concat(recent);
+    if (full.length > 0) out.push(full);
+  }
+  return out;
+}
+
 function priceStagePoints(history, eventTypes) {
   const points = [];
   for (const row of history) {
@@ -296,7 +319,9 @@ function priceStagePoints(history, eventTypes) {
 const MARKDOWN_SEQUENCE_TYPES = new Set([...MARKDOWN_EVENT_TYPES, "price_up"]);
 
 function markdownStagePoints(history) {
-  const points = priceStagePoints(fullHistoryOf(history), MARKDOWN_SEQUENCE_TYPES);
+  const full = fullHistoryOf(history);
+  const prefix = markdownSiblingPrefix(full, siblingFullHistories(history));
+  const points = priceStagePoints(prefix.length > 0 ? prefix.concat(full) : full, MARKDOWN_SEQUENCE_TYPES);
   let start = 0;
   for (let i = 1; i < points.length; i++) {
     if (points[i].price > points[i - 1].price) start = i;
@@ -399,7 +424,9 @@ function isSamePeriod(period, row) {
 
 function limitedPeriods(history) {
   const periods = [];
-  for (const row of fullHistoryOf(history)) {
+  const full = fullHistoryOf(history);
+  const prefix = limitedSiblingPrefix(full, siblingFullHistories(history));
+  for (const row of prefix.length > 0 ? prefix.concat(full) : full) {
     if (!LIMITED_EVENT_TYPES.has(row.event_type)) continue;
     const current = periods[periods.length - 1];
     if (current && isSamePeriod(current, row)) {
@@ -667,6 +694,17 @@ function buildIndex(rows) {
   for (const row of rows) {
     if (!byProduct.has(row.product_id)) byProduct.set(row.product_id, []);
     byProduct.get(row.product_id).push(normalizeListingRow(row));
+  }
+
+  historiesById = new Map();
+  groupIdsByBase = new Map();
+  for (const [id, list] of byProduct) {
+    historiesById.set(id, list.slice().sort((a, b) => new Date(a.scraped_at) - new Date(b.scraped_at)));
+  }
+  for (const id of new Set([...byProduct.keys(), ...olderChangePoints.keys()])) {
+    const base = baseProductId(id);
+    if (!groupIdsByBase.has(base)) groupIdsByBase.set(base, []);
+    groupIdsByBase.get(base).push(id);
   }
 
   const todayJst = jstDayOf(new Date());
@@ -2215,7 +2253,8 @@ const PREVIEW_CATEGORY_RULES = {
   ],
   gu: [
     ["ワンピース", ["ワンピース", "オールインワン", "サロペット", "ジャンプスーツ"]],
-    ["アウター・パンツ", ["ジャケット", "コート", "ブルゾン", "ダウン", "アウター", "パンツ", "デニム", "ジーンズ", "スカート", "ショートパンツ", "ショーツ", "ベスト", "フリース", "キュロット", "スラックス", "ジョーツ", "チノ"]],
+    ["アウター", ["ジャケット", "コート", "ブルゾン", "ダウン", "アウター", "マウンテンパーカ", "ベスト", "カバーオール"]],
+    ["パンツ", ["パンツ", "デニム", "ジーンズ", "スカート", "ショートパンツ", "ショーツ", "ジョガー", "キュロット", "チノ", "スラックス", "ジョーツ", "トラウザー"]],
     ["トップス", ["Tシャツ", "カットソー", "ニット", "セーター", "スウェット", "シャツ", "ブラウス", "パーカ", "カーディガン", "トップス", "プルオーバー", "タンクトップ", "キャミソール", "ノースリーブ", "チュニック", "ラウンジ"]],
   ],
 };
