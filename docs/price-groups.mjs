@@ -64,11 +64,12 @@ export function markdownSiblingPrefix(ownHistory, siblingHistories) {
         return day !== null && day < ownFirstDay;
       })
       .sort(byTime);
-    let start = 0;
+    // 上がった点(値上げ)そのものは段階に数えない(markdownStageCount の risen と同じ)。
+    let resetAt = -1;
     for (let i = 0; i < seq.length; i++) {
-      if (seq[i].event_type === 'price_up' || (i > 0 && seq[i].price > seq[i - 1].price)) start = i;
+      if (seq[i].event_type === 'price_up' || (i > 0 && seq[i].price > seq[i - 1].price)) resetAt = i;
     }
-    for (const r of seq.slice(start)) {
+    for (const r of seq.slice(resetAt + 1)) {
       if (r.event_type !== 'price_up') rows.push(r);
     }
   }

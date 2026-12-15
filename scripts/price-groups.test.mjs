@@ -122,3 +122,15 @@ test('自分のグループが値上げから始まるときは、別グルー�
   assert.deepEqual(markdownSiblingPrefix(own, [sib]), []);
   assert.equal(stageLabel(own, [sib]), '1段階目');
 });
+
+test('別グループの値下げ一覧のまま価格が上がった点も、段階に数えない(Codexの指摘)', () => {
+  const sib = [
+    row('u-10-000-00', '09-01', 3990, 'first_markdown'),
+    row('u-10-000-00', '09-10', 2990, 'markdown'),
+    row('u-10-000-00', '10-01', 4990, 'markdown'),
+    row('u-10-000-00', '10-10', 3990, 'markdown'),
+  ];
+  const own = [row('u-10-000-01', '12-15', 1990, 'first_markdown')];
+  assert.deepEqual(markdownSiblingPrefix(own, [sib]).map((r) => r.price), [3990]);
+  assert.equal(stageLabel(own, [sib]), '2段階目');
+});
