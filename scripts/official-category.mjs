@@ -25,8 +25,9 @@
 //  - 残りのトップスはトップス(ヒートテックのTシャツはトップスとインナーの両方に付く)。
 //  - インナー・ルームウェアはインナー・ルームウェア。
 // GU:
-//  - グッズ・シューズはグッズ・その他。ワンピースはワンピース。アウター・パンツ・スカートは
-//    アウター・パンツ。トップスはトップス。インナー・下着とルームウェアは、GUの画面に
+//  - グッズ・シューズはグッズ・その他。ワンピースはワンピース。アウターはアウター、
+//    パンツ・スカートはパンツ(UNIQLOと同じ分け方。以前は「アウター・パンツ」に
+//    まとめていた、Issue #117・#133)。トップスはトップス。インナー・下着とルームウェアは、GUの画面に
 //    該当する分類が無いので、グッズ・その他。
 const TAG_RULES = {
   uniqlo: [
@@ -42,7 +43,8 @@ const TAG_RULES = {
   gu: [
     { category: 'グッズ・その他', categories: ['goods', 'shoes'] },
     { category: 'ワンピース', categories: ['onepiece'] },
-    { category: 'アウター・パンツ', categories: ['outer', 'bottoms', 'skirt'] },
+    { category: 'アウター', categories: ['outer'] },
+    { category: 'パンツ', categories: ['bottoms', 'skirt'] },
     { category: 'トップス', categories: ['tops'] },
     { category: 'グッズ・その他', categories: ['underwear', 'roomwear'] },
   ],
@@ -91,7 +93,8 @@ const CRUMB_RULES = {
   gu: [
     ['グッズ・その他', /(goods|shoes|socks|bags?|accessor|underwear|roomwear)/],
     ['ワンピース', /(onepiece|one piece|dress(?! ?shirt))/],
-    ['アウター・パンツ', /(outer|pants|skirt|bottoms|jacket|coat|blouson|parka|shorts)/],
+    ['アウター', /(outer|jacket|coat|blouson|parka|\bvest|\bdown\b)/],
+    ['パンツ', /(pants|skirt|skort|bottoms|shorts|jeans|denim|culotte)/],
     ['トップス', /(tops|shirts|blouse|knit|cardigan|sweat|cutsewn|t ?shirt)/],
   ],
 };

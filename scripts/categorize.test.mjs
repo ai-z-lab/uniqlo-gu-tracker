@@ -33,3 +33,16 @@ test('これまでの分類は変わらない', () => {
   assert.equal(categorizeProduct('gu', 'ウォームパデッドパーカ'), 'トップス');
   assert.equal(categorizeProduct('uniqlo', ''), 'その他');
 });
+
+test('GU: アウターとパンツを分ける(Issue #133)', () => {
+  assert.equal(categorizeProduct('gu', 'コージーメルトンバルマカーンコート'), 'アウター');
+  assert.equal(categorizeProduct('gu', 'ウォームパデッドステッチレスコート'), 'アウター');
+  assert.equal(categorizeProduct('gu', 'フェイクレザーカバーオールジャケット'), 'アウター');
+  assert.equal(categorizeProduct('gu', 'バレルレッグジーンズ'), 'パンツ');
+  assert.equal(categorizeProduct('gu', 'ボックスプリーツスカート MN'), 'パンツ');
+  assert.equal(categorizeProduct('gu', 'GIRLSプリーツラップミニスコート'), 'パンツ');
+  assert.equal(categorizeProduct('gu', 'ティアードスコートOS'), 'パンツ');
+  assert.equal(categorizeProduct('gu', 'ウォッシャブルテーパードトラウザー(丈長め)'), 'パンツ');
+  assert.equal(categorizeProduct('gu', 'ウォームフリースワイドパンツ ENGINEERED GARMENTS'), 'パンツ');
+  assert.equal(categorizeProduct('gu', 'フリースジャケット(バイカラー) by rokh'), 'アウター');
+});

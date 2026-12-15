@@ -37,6 +37,7 @@ import { productFlagRows, STORE_FLAGS } from './product-flags.mjs';
 import { buildMuseExport, EXPORT_BUCKET } from './muse-export.mjs';
 import { computeScope, hasPartialScopeFlag } from './product-scope.mjs';
 import { categorizeProduct } from './categorize.mjs';
+import { baseProductId, familyOfEventType, isFirstSeenForProduct } from '../docs/price-groups.mjs';
 import {
   categoryFromTags,
   categoryFromBreadcrumbs,
@@ -107,8 +108,16 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // 毎週入れ替わるので、前の周期の価格(例: 会員価格¥1,990)より今週(¥2,490)が高い
 // のは値上げではない。以前は「値上げ」と記録し、期間限定にも今日の変動にも出て
 // いなかった(Issue #124)。
-function classifyEventType({ isNewProduct, previousPrice, currentPrice, listingType }) {
-  if (isNewProduct) return listingType === 'limited' ? 'first_limited' : 'first_markdown';
+//
+// 価格グループ(/00・/01)は product_id が別なので、新しく現れたグループは
+// isNewProduct になる。同じ商品の別グループが前日までに同じ種類で記録されて
+// いれば(siblingFamilies)、商品としては初めてではないので first_* にしない
+// (Issue #132: ¥7,990 の /00 の後に現れた ¥6,990 の /01 が「初値下げ」になっていた)。
+function classifyEventType({ isNewProduct, previousPrice, currentPrice, listingType, siblingFamilies = null }) {
+  if (isFirstSeenForProduct({ isNewGroup: isNewProduct, listingType, siblingFamilies })) {
+    return listingType === 'limited' ? 'first_limited' : 'first_markdown';
+  }
+  if (isNewProduct) return listingType === 'limited' ? 'limited' : 'markdown';
   if (listingType === 'limited') return 'limited';
   if (previousPrice != null && currentPrice > previousPrice) return 'price_up';
   return listingType === 'limited' ? 'limited' : 'markdown';
@@ -1460,6 +1469,29 @@ async function fetchLatestRecordedPrice(productId) {
   return data?.[0] ?? null;
 }
 
+// 同じ商品の別の価格グループに、指定時刻の日(日本時間)より前の値下げ・期間限定の
+// 記録があるか。あれば、その種類('markdown'/'limited')の集合を返す。
+async function fetchSiblingFamiliesBefore(productId, iso) {
+  const base = baseProductId(productId);
+  const dayStartJst = new Date(`${jstDay(iso)}T00:00:00+09:00`).toISOString();
+  const { data, error } = await supabase
+    .from('price_events')
+    .select('product_id, event_type')
+    .or(`product_id.eq.${base},product_id.like.${base}-__`)
+    .neq('product_id', productId)
+    .in('event_type', ['first_markdown', 'markdown', 'first_limited', 'limited'])
+    .lt('scraped_at', dayStartJst)
+    .limit(1000);
+  if (error) throw error;
+  const families = new Set();
+  for (const r of data ?? []) {
+    if (baseProductId(r.product_id) !== base) continue;
+    const f = familyOfEventType(r.event_type);
+    if (f) families.add(f);
+  }
+  return families;
+}
+
 // 指定時刻の日(日本時間)より前の最新行。同じ日の2回目の巡回が比較に使う。
 async function fetchLatestRecordedPriceBefore(productId, iso) {
   const dayStartJst = new Date(`${jstDay(iso)}T00:00:00+09:00`).toISOString();
@@ -1688,7 +1720,11 @@ async function fetchBreadcrumbCategory(brand, productId, name) {
   return result;
 }
 
-async function resolveCategory({ brand, productId, name, storedCategory, alreadyResolved }) {
+// もう使わない分類。前回の記録にこれが残っていても採らず、決め直す(Issue #133)。
+const RETIRED_CATEGORIES = new Set(['アウター・パンツ']);
+
+async function resolveCategory({ brand, productId, name, storedCategory: rawStored, alreadyResolved }) {
+  const storedCategory = RETIRED_CATEGORIES.has(rawStored) ? null : rawStored;
   if (alreadyResolved && storedCategory) return storedCategory;
   const fromTags = categoryFromOfficialTags(brand, productId);
   if (fromTags) {
@@ -1724,6 +1760,7 @@ function logCategorySources() {
 
 // 記録済みの全商品のカテゴリを、公式の分類で付け直す(DEBUG_URL=category-backfill)。
 // 公式タグ → パンくずの順で決め、どちらも無い商品はいまの分類のまま触らない。
+// ただし、もう使わない分類(GUの「アウター・パンツ」)の商品は商品名で決め直す。
 // -dry を付けると数えるだけで書き込まない。
 const CATEGORY_BACKFILL_TOKEN = 'category-backfill';
 
@@ -1745,7 +1782,7 @@ async function fetchLatestCategoryPerProduct() {
 async function backfillOfficialCategories(sources, { dryRun = false } = {}) {
   officialCategoryIndex = await buildOfficialCategoryIndex(sources);
   const latest = await fetchLatestCategoryPerProduct();
-  const counts = { tags: 0, breadcrumb: 0, none: 0, unchanged: 0, moved: 0, rowsUpdated: 0, failed: 0 };
+  const counts = { tags: 0, breadcrumb: 0, keyword: 0, none: 0, unchanged: 0, moved: 0, rowsUpdated: 0, failed: 0 };
   const transitions = new Map();
   const examples = [];
   const noOfficial = [];
@@ -1756,6 +1793,11 @@ async function backfillOfficialCategories(sources, { dryRun = false } = {}) {
     if (!next) {
       ({ category: next, crumbs } = await fetchBreadcrumbCategory(row.brand, row.product_id, row.product_name));
       how = 'breadcrumb';
+    }
+    if (!next && RETIRED_CATEGORIES.has(row.category)) {
+      // 公式の分類が無くても、もう使わない分類のままにはしない。商品名で決める。
+      next = categorizeProduct(row.brand, row.product_name);
+      how = 'keyword';
     }
     if (!next) {
       counts.none += 1;
@@ -1795,7 +1837,7 @@ async function backfillOfficialCategories(sources, { dryRun = false } = {}) {
   for (const line of noOfficial) console.log(`  ${line}`);
   console.log('::endgroup::');
   console.log(
-    `::notice title=category-backfill::全${latest.size}商品 — 公式タグ ${counts.tags}、パンくず ${counts.breadcrumb}、取れず ${counts.none}。` +
+    `::notice title=category-backfill::全${latest.size}商品 — 公式タグ ${counts.tags}、パンくず ${counts.breadcrumb}、商品名 ${counts.keyword}、取れず ${counts.none}。` +
       `分類が変わる ${counts.moved}商品(変わらない ${counts.unchanged})` +
       (dryRun ? '、書き込みなし' : `、更新した行 ${counts.rowsUpdated}、失敗 ${counts.failed}`)
   );
@@ -1857,8 +1899,9 @@ async function recordExtractedProduct(extracted, source, productRunState) {
   let previousPriceType;
   let existingRowId;
   let storedCategory = null;
+  let siblingFamilies = null;
   if (existing) {
-    ({ isNewProduct, previousPrice, previousCurrency, previousPriceType } = existing);
+    ({ isNewProduct, previousPrice, previousCurrency, previousPriceType, siblingFamilies } = existing);
     existingRowId = existing.rowId;
     storedCategory = existing.category ?? null;
   } else {
@@ -1870,6 +1913,13 @@ async function recordExtractedProduct(extracted, source, productRunState) {
     // 上書きされて消えていた。
     const baseline = existingRowId ? await fetchLatestRecordedPriceBefore(productId, latest.scraped_at) : latest;
     isNewProduct = !baseline;
+    if (isNewProduct) {
+      // 読めなかったときは従来どおり(グループ単位)で判定し、巡回は止めない。
+      siblingFamilies = await fetchSiblingFamiliesBefore(productId, nowIso).catch((e) => {
+        console.log(`[${source.id}] [${productId}] 別グループの記録を読めませんでした: ${e?.message ?? e}`);
+        return null;
+      });
+    }
     previousPrice = baseline?.price ?? null;
     previousCurrency = baseline?.currency ?? null;
     previousPriceType = previousPriceTypeOf(baseline);
@@ -1893,6 +1943,7 @@ async function recordExtractedProduct(extracted, source, productRunState) {
     previousPrice,
     currentPrice: extracted.price,
     listingType: source.listingType,
+    siblingFamilies,
   });
 
   const row = {
@@ -1969,6 +2020,7 @@ async function recordExtractedProduct(extracted, source, productRunState) {
     rowId,
     category,
     isNewProduct,
+    siblingFamilies,
     previousPrice,
     previousCurrency,
     // The *pre-run* type, deliberately — not the one just written — so a
