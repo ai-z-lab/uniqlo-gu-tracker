@@ -15,7 +15,7 @@ test('前回の期間限定と、いまの値下げを拾う(パフィータッ�
   ];
   const c = previewComparisonOf(history, { start: '2026-12-18', lastCrawlDay: '2026-12-16' });
   assert.deepEqual(c.previousLimited, { price: 1990, from: '2026-11-20', until: '2026-11-26' });
-  assert.deepEqual(c.currentMarkdown, { price: 1990, partial: false });
+  assert.deepEqual(c.currentMarkdown, { price: 1990, scope: null });
   const lines = previewComparisonLines(1990, c).map((l) => l.text);
   assert.deepEqual(lines, ['前回の期間限定 ¥1,990(11/20〜11/26)・今回と同じ価格', 'いま値下げで ¥1,990・今回と同じ価格']);
 });
@@ -33,13 +33,15 @@ test('始まる日以降の期間限定は「前回」に入れない', () => {
 test('最新の巡回で見えない値下げや、今回より高い値下げは出さない', () => {
   const history = [row('2026-12-10', 2990, 'markdown'), row('2026-12-16', 3490, 'markdown', { scope_kind: 'color' })];
   const c = previewComparisonOf(history, { start: '2026-12-18', lastCrawlDay: '2026-12-16' });
-  assert.deepEqual(c.currentMarkdown, { price: 3490, partial: true });
+  assert.deepEqual(c.currentMarkdown, { price: 3490, scope: 'color' });
   assert.deepEqual(previewComparisonLines(2990, c), []);
 });
 
 test('一部の色だけの値下げはそう書く', () => {
-  const c = { previousLimited: null, currentMarkdown: { price: 2990, partial: true } };
+  const c = { previousLimited: null, currentMarkdown: { price: 2990, scope: 'color' } };
   assert.equal(previewComparisonLines(2990, c)[0].text, 'いま一部の色が値下げで ¥2,990・今回と同じ価格');
+  const sized = previewComparisonOf([row('2026-12-16', 2990, 'markdown', { scope_kind: 'size' })], { lastCrawlDay: '2026-12-16' });
+  assert.equal(previewComparisonLines(2990, sized)[0].text, 'いま一部のサイズが値下げで ¥2,990・今回と同じ価格');
 });
 
 test('記録が無ければ何も出さない', () => {

@@ -15,7 +15,7 @@ function jstDay(value) {
 // history: その商品(価格グループをまたぐ)の巡回の行。順不同でよい。
 // opts.start: 先行公開の価格が始まる日("YYYY-MM-DD")。これより前の期間限定を「前回」とする。
 // opts.lastCrawlDay: データ全体で最新の巡回日。この日に確認できた値下げだけを「いま」とする。
-// 戻り値: { previousLimited: { price, from, until } | null, currentMarkdown: { price, partial } | null }
+// 戻り値: { previousLimited: { price, from, until } | null, currentMarkdown: { price, scope } | null }
 export function previewComparisonOf(history, { start, lastCrawlDay } = {}) {
   const rows = (history ?? [])
     .map((r) => ({ ...r, day: jstDay(r.scraped_at) }))
@@ -44,7 +44,8 @@ export function previewComparisonOf(history, { start, lastCrawlDay } = {}) {
       const lowest = fresh.reduce((a, b) => (Number(b.price) < Number(a.price) ? b : a));
       currentMarkdown = {
         price: Number(lowest.price),
-        partial: lowest.scope_kind === "color" || lowest.scope_kind === "color_size",
+        // 全色全サイズでない値下げ(一部の色・サイズのみ)。巡回の scope_kind と同じ呼び分け。
+        scope: ["color", "size", "color_size"].includes(lowest.scope_kind) ? lowest.scope_kind : null,
       };
     }
   }
@@ -67,7 +68,7 @@ export function previewComparisonLines(price, { previousLimited, currentMarkdown
     lines.push({ text: `前回の期間限定 ${yen(previousLimited.price)}${span ? `(${span})` : ""}・${verdict}`, warn: diff >= 0 });
   }
   if (currentMarkdown && currentMarkdown.price <= price) {
-    const who = currentMarkdown.partial ? "一部の色が" : "";
+    const who = { color: "一部の色が", size: "一部のサイズが", color_size: "一部の色・サイズが" }[currentMarkdown.scope] ?? "";
     const verdict = currentMarkdown.price < price ? "今回より安い" : "今回と同じ価格";
     lines.push({ text: `いま${who}値下げで ${yen(currentMarkdown.price)}・${verdict}`, warn: true });
   }
