@@ -115,3 +115,10 @@ test('終了日の無い期間限定は、同じ価格に戻っても別の周�
   assert.equal(limitedSiblingPrefix(own, [sib]).length, 3);
   assert.equal(stageLabel(own, [sib]), '期間限定4回目');
 });
+
+test('自分のグループが値上げから始まるときは、別グループの段を足さない(Codexの指摘)', () => {
+  const sib = [row('u-9-000-00', '10-01', 5990, 'first_markdown')];
+  const own = [row('u-9-000-01', '11-01', 4990, 'price_up'), row('u-9-000-01', '11-08', 3990, 'markdown')];
+  assert.deepEqual(markdownSiblingPrefix(own, [sib]), []);
+  assert.equal(stageLabel(own, [sib]), '1段階目');
+});

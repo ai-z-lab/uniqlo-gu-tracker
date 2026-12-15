@@ -50,6 +50,9 @@ const byTime = (a, b) => (a.scraped_at < b.scraped_at ? -1 : a.scraped_at > b.sc
 export function markdownSiblingPrefix(ownHistory, siblingHistories) {
   const own = ownHistory.filter((r) => familyOfEventType(r.event_type) === MARKDOWN_FAMILY);
   if (own.length === 0) return [];
+  // 自分のグループに値上げがあれば、数え直しは自分の中で起きるので、別グループの
+  // 前の段は足さない(足すと、先頭の値上げが下がった段に見えてしまう)。
+  if (ownHistory.some((r) => r.event_type === 'price_up')) return [];
   const ownFirstDay = jstDayOf(own[0].scraped_at);
   if (ownFirstDay === null) return [];
   const rows = [];
