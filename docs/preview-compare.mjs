@@ -39,7 +39,8 @@ export function previewComparisonOf(history, { start, lastCrawlDay } = {}) {
 
   let currentMarkdown = null;
   if (lastCrawlDay) {
-    const fresh = rows.filter((r) => MARKDOWN.has(r.event_type) && r.day === lastCrawlDay);
+    // 在庫なし(stock_out)の値下げは買えないので「いま」に入れない(一覧の buildIndex と同じ扱い)。
+    const fresh = rows.filter((r) => MARKDOWN.has(r.event_type) && r.day === lastCrawlDay && r.stock_status !== "stock_out");
     if (fresh.length > 0) {
       const lowest = fresh.reduce((a, b) => (Number(b.price) < Number(a.price) ? b : a));
       currentMarkdown = {

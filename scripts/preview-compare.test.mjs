@@ -47,3 +47,13 @@ test('一部の色だけの値下げはそう書く', () => {
 test('記録が無ければ何も出さない', () => {
   assert.deepEqual(previewComparisonLines(1990, previewComparisonOf([], { start: '2026-12-18', lastCrawlDay: '2026-12-16' })), []);
 });
+
+test('在庫なしの値下げは「いま」に入れない', () => {
+  const history = [
+    row('2026-12-16', 1490, 'markdown', { stock_status: 'stock_out' }),
+    row('2026-12-16', 1990, 'markdown', { stock_status: 'in_stock' }),
+  ];
+  const c = previewComparisonOf(history, { lastCrawlDay: '2026-12-16' });
+  assert.equal(c.currentMarkdown.price, 1990);
+  assert.equal(previewComparisonOf([history[0]], { lastCrawlDay: '2026-12-16' }).currentMarkdown, null);
+});
