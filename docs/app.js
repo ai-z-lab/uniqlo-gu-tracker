@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
-import { markdownSiblingPrefix, limitedSiblingPrefix } from "./price-groups.mjs?v=20261215a";
+import { markdownSiblingPrefix, limitedSiblingPrefix } from "./price-groups.mjs?v=20261216a";
+import { previewComparisonOf, previewComparisonLines } from "./preview-compare.mjs?v=20261216a";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -187,6 +188,8 @@ let olderChangePoints = new Map();
 let historicalRegular = new Map();
 // 感謝祭など「公式が先行公開している、まだ始まっていない価格」。docs/preview.json から読む。
 let previewData = null;
+// データ全体で最新の巡回日(JST)。先行公開のカードで「いまの値下げ」と比べる基準(Issue #135)。
+let lastCrawlDayAll = null;
 // 商品名に入っているコラボ先ブランド名(product_lines で拾えない商品の補助)。
 // 大文字小文字は区別しない。見つかったら、表示用のブランド名を返す。
 // 商品名にコラボ先のブランド名が入っているときの判定（product_lines に無い商品用）。
@@ -2199,8 +2202,10 @@ function overlayMuseInbox(data, inbox) {
   const currentPeriod = set.period ?? data.period;
   const sameWindow = !inbox.period || !currentPeriod || inbox.period === currentPeriod;
   const kept = sameWindow ? set.items.filter((it) => !incoming.has(keyOf(it))) : [];
+  // 期間が変わったら、前の期間の開始日(from)を残さない(新しい期間の始まりは period から読む)。
+  if (!sameWindow && !inbox.from) delete set.from;
   set.items = [...kept, ...incoming.values()].map((it) => ({ ...it, url: it.url || `https://www.${inbox.brand === "gu" ? "gu-global" : "uniqlo"}.com/jp/ja/search?q=${encodeURIComponent(it.name)}` }));
-  for (const k of ["title", "checked", "from", "period", "until", "note"]) if (inbox[k]) set[k] = inbox[k];
+  for (const k of ["title", "tab", "fact", "checked", "from", "period", "until", "note"]) if (inbox[k]) set[k] = inbox[k];
 }
 
 async function fetchPreview() {
@@ -2223,17 +2228,22 @@ async function fetchPreview() {
 function previewSetFor(brand) {
   if (!previewData) return null;
   const set = [previewData, ...(previewData.extra ?? [])].find((s) => s.brand === brand);
-  return set ? { ...previewData, ...set } : null;
+  if (!set) return null;
+  if (set === previewData) return { ...previewData };
+  // extra(他ブランド分)には、最上位(GU分)の開始日・タブ名・価格の呼び名を引き継がない(年末祭の名前がUNIQLOに出ないように)。
+  const { from: _from, tab: _tab, fact: _fact, extra: _extra, ...shared } = previewData;
+  return { ...shared, ...set };
 }
 
-// 先行公開のまとまりの呼び名。感謝祭の先行は GU の preview.json、UNIQLO のチラシ読み取り(muse-inbox)は説明文に「チラシ」が入る。
+// 先行公開のまとまりの呼び名。感謝祭・年末祭の先行は GU の preview.json、UNIQLO のチラシ読み取り(muse-inbox)は説明文に「チラシ」が入る。
+// 先行公開のタブ名は tab があればそれ、無ければ見出し(「年末祭 先行公開」なら「年末祭 先行」)から作る(Issue #135)。
 // チラシの分を「感謝祭 先行公開」と出さないために、中身で呼び分ける(Museが title を置けばそれを優先)。
 function previewNamesOf(set) {
   const fromFlyer = /チラシ/.test(set?.note ?? "");
   // fact(価格の種類の呼び名)は、チラシ由来では感謝祭の「感謝価格」を引き継いで出さない。
   const ownFact = set?.fact && set.fact !== "感謝価格" ? set.fact : "";
   return {
-    tab: fromFlyer ? "期間限定予想" : "感謝祭 先行",
+    tab: fromFlyer ? "期間限定予想" : set?.tab || String(set?.title ?? "").replace(/公開$/, "").trim() || "感謝祭 先行",
     title: fromFlyer && (!set.title || set.title === previewData?.title) ? "期間限定予想" : set.title,
     fact: fromFlyer ? ownFact || "チラシ掲載価格(予想)" : set?.fact ?? "アプリ会員 感謝価格",
   };
@@ -2509,6 +2519,19 @@ function appendPreviewSection(container) {
       scope.className = "ident";
       scope.textContent = it.scope.trim();
       card.appendChild(scope);
+    }
+
+    // 品番が分かる商品は、巡回の記録と比べて「前回の期間限定」「いまの値下げ」を添える(Issue #135)。
+    // 先行公開の価格が前回と同じ・いまの値下げと同じなら、実質の値下げではないと分かるようにする。
+    if (it.productId) {
+      const history = rowsByProduct.get(`${state.brand}-${it.productId}`) ?? [];
+      const comparison = previewComparisonOf(history, { start: previewStartOf(set), lastCrawlDay: lastCrawlDayAll });
+      for (const line of previewComparisonLines(it.price, comparison)) {
+        const el = document.createElement("div");
+        el.className = line.warn ? "ident preview-compare warn" : "ident preview-compare";
+        el.textContent = line.text;
+        card.appendChild(el);
+      }
     }
 
     // ふだんの期間限定のカードと同じ「12月3日まで」の行(チラシ由来のとき)。
@@ -3806,6 +3829,7 @@ async function main() {
   index = buildIndex(data);
   trackerNormalByName = buildTrackerNormalLookup(data);
   latestLimitedDayByBrand = latestLimitedDaysOf(data);
+  lastCrawlDayAll = lastCrawlDayOf(data);
   updateTabs();
   renderContent();
 

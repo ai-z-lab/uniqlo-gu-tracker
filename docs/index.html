@@ -987,6 +987,14 @@
       margin-bottom: 0.3rem;
       overflow-wrap: anywhere;
     }
+    /* 先行公開のカードの「前回の期間限定」「いまの値下げ」との比べ(Issue #135)。 */
+    .ident.preview-compare.warn {
+      color: #8a4b00;
+      font-weight: 700;
+    }
+    @media (prefers-color-scheme: dark) {
+      .ident.preview-compare.warn { color: #f0c46a; }
+    }
 
     .limited-since {
       color: var(--text-muted);
@@ -1613,6 +1621,6 @@
     カテゴリはUNIQLO/GU公式サイトの分類（絞り込み・パンくず）から決めています。公式の分類が取れない一部の商品だけ、商品名から推定しています。
   </footer>
 
-  <script type="module" src="./app.js?v=20261215a"></script>
+  <script type="module" src="./app.js?v=20261216a"></script>
 </body>
 </html>
