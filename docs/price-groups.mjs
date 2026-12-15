@@ -40,33 +40,37 @@ export function jstDayOf(iso) {
 
 const byTime = (a, b) => (a.scraped_at < b.scraped_at ? -1 : a.scraped_at > b.scraped_at ? 1 : 0);
 
-// 別グループの、同じ種類(値下げ／期間限定)の記録のうち、自分のグループが最初に
-// 現れた日(日本時間)より前の日のもの。同じ日に2つのグループが同時に現れた新商品は、
-// お互いの前に足さない。
-function earlierSiblingRows(ownHistory, siblingHistories, family) {
-  const own = ownHistory.filter((r) => familyOfEventType(r.event_type) === family);
-  if (own.length === 0) return { own, rows: [] };
+// 値下げの段階の前に足す行。別グループごとに、値上げ(price_up、または値下げ一覧の
+// まま価格が上がった点)があればそこで数え直し(docs/app.js の markdownStagePoints と
+// 同じ)、その後の値下げだけを使う。それを時間順に並べて、下がった点だけを段階として
+// 残し(別グループが同時に違う価格で並んでいても、上下を段階に数えない)、自分の
+// グループの最初の値下げ価格より安いものは落とす(その安い価格は別の色・サイズの
+// 話で、このグループの道筋ではない)。返す行は event_type を 'markdown' にそろえ、
+// 元の行を壊さない。
+export function markdownSiblingPrefix(ownHistory, siblingHistories) {
+  const own = ownHistory.filter((r) => familyOfEventType(r.event_type) === MARKDOWN_FAMILY);
+  if (own.length === 0) return [];
   const ownFirstDay = jstDayOf(own[0].scraped_at);
+  if (ownFirstDay === null) return [];
   const rows = [];
   for (const history of siblingHistories) {
-    for (const r of history) {
-      if (familyOfEventType(r.event_type) !== family) continue;
-      const day = jstDayOf(r.scraped_at);
-      if (day !== null && ownFirstDay !== null && day < ownFirstDay) rows.push(r);
+    const seq = history
+      .filter((r) => familyOfEventType(r.event_type) === MARKDOWN_FAMILY || r.event_type === 'price_up')
+      .filter((r) => {
+        const day = jstDayOf(r.scraped_at);
+        return day !== null && day < ownFirstDay;
+      })
+      .sort(byTime);
+    let start = 0;
+    for (let i = 0; i < seq.length; i++) {
+      if (seq[i].event_type === 'price_up' || (i > 0 && seq[i].price > seq[i - 1].price)) start = i;
+    }
+    for (const r of seq.slice(start)) {
+      if (r.event_type !== 'price_up') rows.push(r);
     }
   }
-  rows.sort(byTime);
-  return { own, rows };
-}
-
-// 値下げの段階の前に足す行。別グループの値下げを時間順に見て、下がった点だけを
-// 段階として残し(別グループが同時に違う価格で並んでいても、上下を段階に数えない)、
-// 自分のグループの最初の値下げ価格より安いものは落とす(その安い価格は別の色・
-// サイズの話で、このグループの道筋ではない)。返す行は event_type を 'markdown'
-// にそろえ、元の行を壊さない。
-export function markdownSiblingPrefix(ownHistory, siblingHistories) {
-  const { own, rows } = earlierSiblingRows(ownHistory, siblingHistories, MARKDOWN_FAMILY);
   if (rows.length === 0) return [];
+  rows.sort(byTime);
   const ownFirstPrice = own[0].price;
   const kept = [];
   for (const r of rows) {
@@ -80,17 +84,40 @@ export function markdownSiblingPrefix(ownHistory, siblingHistories) {
 
 // 期間限定の回数の前に足す行。期間限定は終了日で周期を区切るので、別グループの
 // 行を周期ごとにまとめ(同じ週に2つのグループが並んでいても1回)、周期の始まった
-// 順に1行ずつ返す。終了日が読めない行は価格で区切る(docs/app.js の isSamePeriod)。
+// 順に1行ずつ返す。終了日が読めない行は、グループごとに価格が変わった時点で別の
+// 周期にする(docs/app.js の isSamePeriod と同じ。¥1,990 → ¥1,490 → ¥1,990 は3回)。
+// 終了日の無い周期どうしは、同じ価格で同じ日に始まったものだけを1回にまとめる。
 export function limitedSiblingPrefix(ownHistory, siblingHistories) {
-  const { rows } = earlierSiblingRows(ownHistory, siblingHistories, LIMITED_FAMILY);
-  if (rows.length === 0) return [];
+  const own = ownHistory.filter((r) => familyOfEventType(r.event_type) === LIMITED_FAMILY);
+  if (own.length === 0) return [];
+  const ownFirstDay = jstDayOf(own[0].scraped_at);
+  if (ownFirstDay === null) return [];
   const periods = new Map();
-  for (const r of rows) {
-    const end = r.limited_price_end_date || null;
-    const key = end !== null ? `end:${end}` : `price:${r.price}`;
-    const cur = periods.get(key);
-    if (!cur) periods.set(key, { ...r, event_type: 'limited', sibling_product_id: r.product_id });
-    else if (r.price < cur.price) cur.price = r.price;
+  for (const history of siblingHistories) {
+    const seq = history
+      .filter((r) => familyOfEventType(r.event_type) === LIMITED_FAMILY)
+      .filter((r) => {
+        const day = jstDayOf(r.scraped_at);
+        return day !== null && day < ownFirstDay;
+      })
+      .sort(byTime);
+    let run = null; // 終了日の無い、いま続いている周期
+    for (const r of seq) {
+      const end = r.limited_price_end_date || null;
+      let key;
+      if (end !== null) {
+        key = `end:${end}`;
+        run = null;
+      } else if (run && run.price === r.price) {
+        key = run.key;
+      } else {
+        key = `price:${r.price}:${jstDayOf(r.scraped_at)}`;
+        run = { key, price: r.price };
+      }
+      const cur = periods.get(key);
+      if (!cur) periods.set(key, { ...r, event_type: 'limited', sibling_product_id: r.product_id });
+      else if (r.price < cur.price) cur.price = r.price;
+    }
   }
   return [...periods.values()].sort(byTime);
 }

@@ -91,3 +91,27 @@ test('過去の行の付け直し: 前日までに別グループがあれば ma
   ];
   assert.deepEqual(firstRowsToRelabel(rows), [{ id: 3, product_id: 'u-1-000-01', from: 'first_markdown', to: 'markdown' }]);
 });
+
+test('別グループに値上げがあれば、そこで数え直した後の値下げだけを足す(Codexの指摘)', () => {
+  const sib = [
+    row('u-7-000-00', '09-01', 3990, 'first_markdown'),
+    row('u-7-000-00', '09-10', 2990, 'markdown'),
+    row('u-7-000-00', '10-01', 4990, 'price_up'),
+    row('u-7-000-00', '10-10', 3990, 'markdown'),
+  ];
+  const own = [row('u-7-000-01', '12-15', 1990, 'first_markdown')];
+  const prefix = markdownSiblingPrefix(own, [sib]);
+  assert.deepEqual(prefix.map((r) => r.price), [3990]);
+  assert.equal(stageLabel(own, [sib]), '2段階目');
+});
+
+test('終了日の無い期間限定は、同じ価格に戻っても別の周期として数える(Codexの指摘)', () => {
+  const sib = [
+    row('u-8-000-00', '11-01', 1990, 'first_limited'),
+    row('u-8-000-00', '11-08', 1490, 'limited'),
+    row('u-8-000-00', '11-15', 1990, 'limited'),
+  ];
+  const own = [row('u-8-000-01', '12-15', 990, 'first_limited')];
+  assert.equal(limitedSiblingPrefix(own, [sib]).length, 3);
+  assert.equal(stageLabel(own, [sib]), '期間限定4回目');
+});
