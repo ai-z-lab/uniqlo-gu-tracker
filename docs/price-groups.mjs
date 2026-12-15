@@ -63,7 +63,10 @@ export function markdownSiblingPrefix(ownHistory, siblingHistories) {
         const day = jstDayOf(r.scraped_at);
         return day !== null && day < ownFirstDay;
       })
-      .sort(byTime);
+      .sort(byTime)
+      // 同じ価格が続けて記録された行は最初の1行にまとめる(markdownStageCount と同じ)。
+      // まとめないと、上がった後の同じ価格の再記録が段階に数えられてしまう。
+      .filter((r, i, arr) => i === 0 || r.price !== arr[i - 1].price);
     // 上がった点(値上げ)そのものは段階に数えない(markdownStageCount の risen と同じ)。
     let resetAt = -1;
     for (let i = 0; i < seq.length; i++) {

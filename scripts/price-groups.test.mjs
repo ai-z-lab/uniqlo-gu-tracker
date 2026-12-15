@@ -134,3 +134,18 @@ test('別グループの値下げ一覧のまま価格が上がった点も、�
   assert.deepEqual(markdownSiblingPrefix(own, [sib]).map((r) => r.price), [3990]);
   assert.equal(stageLabel(own, [sib]), '2段階目');
 });
+
+test('別グループで上がった後の同じ価格の再記録は、段階に数えない(Codexの指摘)', () => {
+  for (const upType of ['price_up', 'markdown']) {
+    const sib = [
+      row('u-11-000-00', '09-01', 3990, 'first_markdown'),
+      row('u-11-000-00', '09-10', 2990, 'markdown'),
+      row('u-11-000-00', '10-01', 4990, upType),
+      row('u-11-000-00', '10-02', 4990, 'markdown'),
+      row('u-11-000-00', '10-10', 3990, 'markdown'),
+    ];
+    const own = [row('u-11-000-01', '12-15', 1990, 'first_markdown')];
+    assert.deepEqual(markdownSiblingPrefix(own, [sib]).map((r) => r.price), [3990]);
+    assert.equal(stageLabel(own, [sib]), '2段階目');
+  }
+});
