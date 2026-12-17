@@ -2535,7 +2535,8 @@ function appendPreviewSection(container) {
     }
 
     // ふだんの期間限定のカードと同じ「12月3日まで」の行(チラシ由来のとき)。
-    const endDateText = fromFlyer ? formatLimitedPriceEndDate(set.until) : null;
+    // 商品ごとに終了日が違うチラシ(12/27・1/3まで など)は、商品の until を優先する(Issue #138)。
+    const endDateText = fromFlyer ? formatLimitedPriceEndDate(it.until || set.until) : null;
     if (endDateText) {
       const endDate = document.createElement("div");
       endDate.className = "end-date";
