@@ -56,3 +56,9 @@ test('どれも今の価格以下なら null(0%OFF を出さない)', () => {
   const s = sourcesOf({ regular: { 'gu-E3-000-00': 990 }, rows: [{ product_id: 'gu-E3-000-00', price: 990 }] });
   assert.equal(referencePriceOf({ product_id: 'gu-E3-000-00', price: 990, list_price: 990 }, s), null);
 });
+
+test('通常価格の記録が記録の最高値より安いときは、記録の最高値を出す(値下げ中の価格を記録していた)', () => {
+  const rows = [7990, 6990, 5990, 4990].map((price) => ({ product_id: 'uniqlo-E484513-000-01', price }));
+  const s = sourcesOf({ regular: { 'uniqlo-E484513-000-00': 5990 }, rows });
+  assert.deepEqual(referencePriceOf({ product_id: 'uniqlo-E484513-000-01', price: 4990 }, s), { price: 7990, kind: 'recorded_max' });
+});
