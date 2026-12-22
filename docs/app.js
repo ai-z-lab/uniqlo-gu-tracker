@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { markdownSiblingPrefix, limitedSiblingPrefix } from "./price-groups.mjs?v=20261216a";
 import { previewComparisonOf, previewComparisonLines } from "./preview-compare.mjs?v=20261216a";
+import { referencePriceOf, referenceLabelOf, groupByBase, maxRecordedByBase } from "./original-price.mjs?v=20261222a";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -186,6 +187,11 @@ let olderChangePoints = new Map();
 // 履歴から分かる値下げ前の価格(product_id -> 円)。期間限定の行の定価欄、値上げ後の
 // 価格のうち、いちばん新しいもの。regular_prices に記録が無い商品の補い。
 let historicalRegular = new Map();
+// 通常価格の記録を商品の番号(価格グループを除く)ごとにまとめたもの。/01 に分かれて
+// 値下げされたグループの通常価格を /00 の記録で補う(Issue #142)。
+let regularByBase = new Map();
+// 商品の番号ごとの、記録した中でいちばん高い価格。通常価格がどこにも無い商品の目安。
+let maxPriceByBase = new Map();
 // 感謝祭など「公式が先行公開している、まだ始まっていない価格」。docs/preview.json から読む。
 let previewData = null;
 // データ全体で最新の巡回日(JST)。先行公開のカードで「いまの値下げ」と比べる基準(Issue #135)。
@@ -890,18 +896,17 @@ function sectionLabelOf(e) {
   return e.labelByBrand?.[state.brand] ?? e.label;
 }
 
-// 値下げ前の価格として出せるものを返す。サイトの定価欄が今の価格より高ければそれ
-// (GUのアプリ会員価格など)。値下げ品は定価欄が値下げ後の価格に書き換わっていること
-// が多いので、無ければ事前に記録した通常価格を使う。どちらも今の価格以下なら null
-// (「0%OFF」を出さない)。
+// 値下げ前の価格として出せるものを返す。出どころの順番と理由は original-price.mjs。
+// { price, kind } で、kind が 'regular' なら通常価格、'recorded_max' なら記録の最高値。
+function referencePriceFor(latest) {
+  return referencePriceOf(latest, { regularPrices, regularByBase, historicalRegular, maxByBase: maxPriceByBase });
+}
+
+// 通常価格(確かなものだけ)。先行公開との比べなど、「通常価格」と言い切る所で使う。
+// 記録の最高値は通常価格とは限らないので、ここでは返さない。
 function originalPriceOf(latest) {
-  if (latest.list_price != null && latest.list_price > latest.price) return latest.list_price;
-  const regular = regularPrices.get(latest.product_id);
-  if (regular != null) return regular > latest.price ? regular : null;
-  // 記録が無い商品だけ、履歴に残る値下げ前の価格で補う(期間限定時の定価欄など)。
-  // 記録がある商品は、記録のほうが新しい通常価格なので履歴で上書きしない。
-  const fromHistory = historicalRegular.get(latest.product_id);
-  return fromHistory != null && fromHistory > latest.price ? fromHistory : null;
+  const ref = referencePriceFor(latest);
+  return ref?.kind === "regular" ? ref.price : null;
 }
 
 // 履歴から値下げ前の価格を拾う。値下げの行は定価欄も値下げ後の価格になっている
@@ -1051,14 +1056,15 @@ function renderCard(product) {
   price.textContent = fmt.format(latest.price);
   priceRow.appendChild(price);
 
-  // 通常価格が別途取れている商品(GUのアプリ会員特別価格など)だけ、元値と
-  // 割引率を添える。値下げされただけの商品は通常価格＝実売価格になるため
-  // list_price が入らず、ここは出ません(「0%OFF」を出さないため)。
-  const original = originalPriceOf(latest);
+  // 元の値段と割引率を添える。通常価格が分かれば「通常」、記録を始めた時点で
+  // もう値下げ中だった商品は記録の最高値を「記録の最高」として出す(Issue #142)。
+  // どれも今の価格以下なら出さない(「0%OFF」を出さないため)。
+  const ref = referencePriceFor(latest);
+  const original = ref?.price ?? null;
   if (original != null) {
     const wasPrice = document.createElement("span");
     wasPrice.className = "was-price";
-    wasPrice.textContent = `通常 ${fmt.format(original)}`;
+    wasPrice.textContent = `${referenceLabelOf(ref.kind)} ${fmt.format(original)}`;
     priceRow.appendChild(wasPrice);
 
     const off = document.createElement("span");
@@ -1343,13 +1349,14 @@ function renderTableRow(product) {
   price.className = "row-price";
   price.textContent = fmt.format(latest.price);
   priceCell.appendChild(price);
-  const original = originalPriceOf(latest);
+  const ref = referencePriceFor(latest);
+  const original = ref?.price ?? null;
   if (original != null) {
     const was = document.createElement("div");
     was.className = "row-was";
     const wasPrice = document.createElement("span");
     wasPrice.className = "was-price";
-    wasPrice.textContent = `通常 ${fmt.format(original)}`;
+    wasPrice.textContent = `${referenceLabelOf(ref.kind)} ${fmt.format(original)}`;
     const off = document.createElement("span");
     off.className = "discount";
     off.textContent = `${Math.round((1 - latest.price / original) * 100)}%OFF`;
@@ -1525,7 +1532,7 @@ function timesOf(p) {
 function sortProductsForDisplay(products) {
   if (state.sort === "default") return products;
   const off = (p) => {
-    const original = originalPriceOf(p.latest);
+    const original = referencePriceFor(p.latest)?.price ?? null;
     return original == null ? null : { amount: original - p.latest.price, rate: 1 - p.latest.price / original };
   };
   const desc = (x, y) => (x == null ? 1 : 0) - (y == null ? 1 : 0) || (x == null ? 0 : y - x);
@@ -3807,6 +3814,8 @@ async function main() {
   regularPrices = await regularPromise;
   olderChangePoints = await olderPromise;
   historicalRegular = buildHistoricalRegular([data, ...olderChangePoints.values()]);
+  regularByBase = groupByBase(regularPrices);
+  maxPriceByBase = maxRecordedByBase([data, ...olderChangePoints.values()]);
   productLines = await linesPromise;
   productFlags = await flagsPromise;
   previewData = await previewPromise;
