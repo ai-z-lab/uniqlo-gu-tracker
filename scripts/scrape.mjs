@@ -29,7 +29,7 @@ import { chromium } from 'playwright';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { catalogSourcesFrom, regularPriceRows } from './regular-prices.mjs';
+import { catalogSourcesFrom, regularPriceRows, lastPriceByProduct } from './regular-prices.mjs';
 import { lineTagsFrom, productLineRows, linesFromDetail, groupProductIdsByCode } from './product-lines.mjs';
 import { imageUrlOfItem } from './product-image.mjs';
 import { attributesFromDetail, detailRefOf } from './product-attributes.mjs';
@@ -2361,6 +2361,15 @@ async function recordProductFlags(sources) {
 
 async function recordRegularPrices(sources, productRunState, emptySourceIds) {
   const known = await fetchKnownRegularPrices();
+  // 値下げ・期間限定として最後に記録した価格。読めなければ空のまま(従来どおりの判定)。
+  let lastSalePrice = new Map();
+  try {
+    lastSalePrice = lastPriceByProduct(
+      await fetchAllRows('price_change_points', 'product_id, price, scraped_at, event_type', ['product_id', 'scraped_at'])
+    );
+  } catch (err) {
+    console.log(`::warning title=regular-prices::最後の記録価格を読めませんでした: ${err?.message ?? err}`);
+  }
   const discountedIds = new Set(productRunState.keys());
   const nowIso = new Date().toISOString();
   let seen = 0;
@@ -2380,7 +2389,7 @@ async function recordRegularPrices(sources, productRunState, emptySourceIds) {
         console.log(`[regular] ${catalog.id}: ${items.length}/${total}件で打ち切り(maxProducts)`);
       }
       seen += items.length;
-      const rows = regularPriceRows({ brand: catalog.brand, items, discountedIds, known, nowIso });
+      const rows = regularPriceRows({ brand: catalog.brand, items, discountedIds, known, nowIso, lastSalePrice });
       for (let i = 0; i < rows.length; i += 500) {
         const { error } = await supabase.from('regular_prices').upsert(rows.slice(i, i + 500), { onConflict: 'product_id' });
         if (error) throw error;

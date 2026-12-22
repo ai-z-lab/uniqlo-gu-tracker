@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catalogSourcesFrom, productIdOfItem, currentPriceOfItem, regularPriceRows } from './regular-prices.mjs';
+import { catalogSourcesFrom, productIdOfItem, currentPriceOfItem, regularPriceRows, lastPriceByProduct } from './regular-prices.mjs';
 
 const item = (productId, promo, priceGroup = '00', base = promo) => ({
   productId,
@@ -65,4 +65,40 @@ test('regularPriceRows: 同じ価格は書き直さない・変わった価格�
     nowIso: '2026-10-29T00:00:00Z',
   });
   assert.deepEqual(rows.map((r) => [r.product_id, r.regular_price]), [['uniqlo-E2-000-00', 4990]]);
+});
+
+test('regularPriceRows: 最後の値下げ記録以下の価格は通常価格として書かない(Issue #142)', () => {
+  const rows = regularPriceRows({
+    brand: 'uniqlo',
+    items: [item('E1-000', 2990), item('E2-000', 3990), item('E3-000', 1990)],
+    discountedIds: new Set(),
+    known: new Map([['uniqlo-E1-000-00', 4990]]),
+    nowIso: '2026-12-22T00:00:00Z',
+    // E1: 値下げ一覧から外れただけで ¥2,990 のまま。E2: 期間限定 ¥2,990 が終わって ¥3,990 に戻った。
+    lastSalePrice: new Map([['uniqlo-E1-000-00', 2990], ['uniqlo-E2-000-00', 2990]]),
+  });
+  assert.deepEqual(rows.map((r) => [r.product_id, r.regular_price]), [
+    ['uniqlo-E2-000-00', 3990],
+    ['uniqlo-E3-000-00', 1990],
+  ]);
+});
+
+test('lastPriceByProduct: 古い順の行から、商品ごとの最後の価格', () => {
+  const m = lastPriceByProduct([
+    { product_id: 'a', price: 4990 },
+    { product_id: 'a', price: 2990 },
+    { product_id: 'b', price: 990 },
+  ]);
+  assert.equal(m.get('a'), 2990);
+  assert.equal(m.get('b'), 990);
+});
+
+test('lastPriceByProduct: 値上げ(price_up)の行は使わない(本当の値上げ後の通常価格を書けるように)', () => {
+  const m = lastPriceByProduct([
+    { product_id: 'a', price: 2990, event_type: 'markdown' },
+    { product_id: 'a', price: 4990, event_type: 'price_up' },
+    { product_id: 'b', price: 4990, event_type: 'price_up' },
+  ]);
+  assert.equal(m.get('a'), 2990);
+  assert.equal(m.has('b'), false);
 });

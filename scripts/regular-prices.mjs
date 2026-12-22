@@ -44,7 +44,12 @@ export function currentPriceOfItem(item) {
 // - 今日の巡回で値下げ・期間限定の一覧に載っていた商品(discountedIds)は飛ばす。
 //   いまの価格は値下げ後なので、通常価格として書くと「元の価格」を壊してしまう。
 // - すでに同じ価格が記録されている商品も飛ばす(毎日の書き込みを増やさない)。
-export function regularPriceRows({ brand, items, discountedIds, known, nowIso }) {
+// - 値下げ・期間限定として最後に記録した価格(lastSalePrice)以下の商品も飛ばす。
+//   一覧の取りこぼしや一覧から外れただけで、まだ値下げ後の価格のままの商品を
+//   通常価格として書かないため(12/22 にコットンスタンドカラーワンピースの ¥2,990 が
+//   通常価格として書かれ、元の ¥4,990 が出なくなった。Issue #142)。
+//   期間限定が終わって価格が戻った商品は、最後の記録より高いので書く。
+export function regularPriceRows({ brand, items, discountedIds, known, nowIso, lastSalePrice = new Map() }) {
   const rows = [];
   const seen = new Set();
   for (const item of items) {
@@ -55,7 +60,24 @@ export function regularPriceRows({ brand, items, discountedIds, known, nowIso })
     const price = currentPriceOfItem(item);
     if (price == null) continue;
     if (known.get(productId) === price) continue;
+    const sale = lastSalePrice.get(productId);
+    if (sale != null && price <= sale) continue;
     rows.push({ product_id: productId, brand, regular_price: price, recorded_at: nowIso });
   }
   return rows;
+}
+
+// price_change_points の行(古い順)から、商品ごとに値下げ・期間限定として最後に記録した
+// 価格を作る。値上げ(price_up)の行は使わない。巡回は通常価格の記録より先に一覧外の商品を
+// 見直し、本当の値上げも price_up として書くので、それを含めると値上げ後の通常価格を
+// 書けなくなる。
+const SALE_EVENT_TYPES = new Set(['first_markdown', 'markdown', 'first_limited', 'limited']);
+export function lastPriceByProduct(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    if (r?.event_type != null && !SALE_EVENT_TYPES.has(r.event_type)) continue;
+    const price = Number(r?.price);
+    if (r?.product_id && Number.isFinite(price)) out.set(r.product_id, price);
+  }
+  return out;
 }
