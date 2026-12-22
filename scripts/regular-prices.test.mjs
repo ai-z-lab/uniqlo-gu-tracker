@@ -92,3 +92,13 @@ test('lastPriceByProduct: 古い順の行から、商品ごとの最後の価格
   assert.equal(m.get('a'), 2990);
   assert.equal(m.get('b'), 990);
 });
+
+test('lastPriceByProduct: 値上げ(price_up)の行は使わない(本当の値上げ後の通常価格を書けるように)', () => {
+  const m = lastPriceByProduct([
+    { product_id: 'a', price: 2990, event_type: 'markdown' },
+    { product_id: 'a', price: 4990, event_type: 'price_up' },
+    { product_id: 'b', price: 4990, event_type: 'price_up' },
+  ]);
+  assert.equal(m.get('a'), 2990);
+  assert.equal(m.has('b'), false);
+});

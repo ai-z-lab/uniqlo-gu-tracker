@@ -67,10 +67,15 @@ export function regularPriceRows({ brand, items, discountedIds, known, nowIso, l
   return rows;
 }
 
-// price_change_points の行(古い順)から、商品ごとに最後に記録した価格を作る。
+// price_change_points の行(古い順)から、商品ごとに値下げ・期間限定として最後に記録した
+// 価格を作る。値上げ(price_up)の行は使わない。巡回は通常価格の記録より先に一覧外の商品を
+// 見直し、本当の値上げも price_up として書くので、それを含めると値上げ後の通常価格を
+// 書けなくなる。
+const SALE_EVENT_TYPES = new Set(['first_markdown', 'markdown', 'first_limited', 'limited']);
 export function lastPriceByProduct(rows) {
   const out = new Map();
   for (const r of rows) {
+    if (r?.event_type != null && !SALE_EVENT_TYPES.has(r.event_type)) continue;
     const price = Number(r?.price);
     if (r?.product_id && Number.isFinite(price)) out.set(r.product_id, price);
   }

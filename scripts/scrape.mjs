@@ -2365,7 +2365,7 @@ async function recordRegularPrices(sources, productRunState, emptySourceIds) {
   let lastSalePrice = new Map();
   try {
     lastSalePrice = lastPriceByProduct(
-      await fetchAllRows('price_change_points', 'product_id, price, scraped_at', ['product_id', 'scraped_at'])
+      await fetchAllRows('price_change_points', 'product_id, price, scraped_at, event_type', ['product_id', 'scraped_at'])
     );
   } catch (err) {
     console.log(`::warning title=regular-prices::最後の記録価格を読めませんでした: ${err?.message ?? err}`);
