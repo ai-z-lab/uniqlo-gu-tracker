@@ -2,7 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { markdownSiblingPrefix, limitedSiblingPrefix } from "./price-groups.mjs?v=20261216a";
 import { previewComparisonOf, previewComparisonLines } from "./preview-compare.mjs?v=20261216a";
-import { referencePriceOf, referenceLabelOf, groupByBase, maxRecordedByBase } from "./original-price.mjs?v=20261222a";
+import { referencePriceOf, referenceLabelOf, groupByBase, maxRecordedByBase } from "./original-price.mjs?v=20261222b";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 

@@ -65,8 +65,14 @@ export function referencePriceOf(latest, sources = {}) {
   const list = above(latest.list_price);
   if (list != null) return regular(list);
 
+  // 記録した最高値。通常価格の記録がこれより安いなら、その記録は値下げ中の価格を
+  // 書いてしまったもの(例: ユーティリティーショートパーカ 通常 ¥5,990 と記録、
+  // 実際は ¥7,990 から値下げ)。その記録は使わず、記録の最高値を出す。
+  const max = above(sources.maxByBase?.get(baseProductId(id)));
+  const recorded = (price) => (max != null && max > price ? { price: max, kind: 'recorded_max' } : regular(price));
+
   const own = above(sources.regularPrices?.get(id));
-  if (own != null) return regular(own);
+  if (own != null) return recorded(own);
 
   let sibling = null;
   for (const [sid, value] of sources.regularByBase?.get(baseProductId(id)) ?? []) {
@@ -74,12 +80,11 @@ export function referencePriceOf(latest, sources = {}) {
     const v = above(value);
     if (v != null && (sibling == null || v > sibling)) sibling = v;
   }
-  if (sibling != null) return regular(sibling);
+  if (sibling != null) return recorded(sibling);
 
   const fromHistory = above(sources.historicalRegular?.get(id));
   if (fromHistory != null) return regular(fromHistory);
 
-  const max = above(sources.maxByBase?.get(baseProductId(id)));
   if (max != null) return { price: max, kind: 'recorded_max' };
   return null;
 }
