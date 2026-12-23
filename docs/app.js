@@ -1964,8 +1964,9 @@ function colorsAddedOn(history, day) {
   if (cur.price !== prev.price) return null;
   // 一部の色だけ → 全色(範囲は all、サイズだけの制限なら size)に広がったときも、色が増えたとみなす。
   if (cur.scope_kind === "all" || cur.scope_kind === "size") {
-    const total = prev.scope_detail?.total_colors;
-    if (Number.isFinite(total) && total <= before.length) return null;
+    // 外れていた色が売り切れて消えただけでも all になるので、いまの色数が前の対象色より多いときだけ。
+    const nowTotal = cur.scope_detail?.total_colors ?? productAttributes.get(cur.product_id)?.colors?.length;
+    if (!Number.isFinite(nowTotal) || nowTotal <= before.length) return null;
     return { from: before.length, to: "全", added: [] };
   }
   const now = colorsOf(cur);
