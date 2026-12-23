@@ -1011,7 +1011,7 @@ function renderCard(product) {
     const addedBadge = document.createElement("span");
     addedBadge.className = "scope-badge colors-added";
     addedBadge.textContent = colorsAddedText(cardColorsAdded);
-    addedBadge.title = "増えた色: " + cardColorsAdded.added.map((c) => (c.name ? `${c.name}(${c.code})` : c.code)).join("、");
+    if (cardColorsAdded.added.length) addedBadge.title = "増えた色: " + cardColorsAdded.added.map((c) => (c.name ? `${c.name}(${c.code})` : c.code)).join("、");
     topRow.appendChild(addedBadge);
   }
 
@@ -1959,17 +1959,24 @@ function colorsAddedOn(history, day) {
   }
   const colorsOf = (h) =>
     h && (h.scope_kind === "color" || h.scope_kind === "color_size") && Array.isArray(h.scope_detail?.colors) ? h.scope_detail.colors : null;
-  const now = colorsOf(cur);
   const before = colorsOf(prev);
-  if (!now || !before || before.length === 0) return null;
+  if (!cur || !before || before.length === 0) return null;
   if (cur.price !== prev.price) return null;
+  // 一部の色だけ → 全色(範囲は all、サイズだけの制限なら size)に広がったときも、色が増えたとみなす。
+  if (cur.scope_kind === "all" || cur.scope_kind === "size") {
+    const total = prev.scope_detail?.total_colors;
+    if (Number.isFinite(total) && total <= before.length) return null;
+    return { from: before.length, to: "全", added: [] };
+  }
+  const now = colorsOf(cur);
+  if (!now) return null;
   const had = new Set(before.map((c) => String(c.code)));
   const added = now.filter((c) => !had.has(String(c.code)));
   return added.length ? { from: before.length, to: now.length, added } : null;
 }
 
 function colorsAddedText(info) {
-  return `対象の色が増えた(${info.from}→${info.to}色)`;
+  return `対象の色が増えた(${info.from}色→${info.to}色)`;
 }
 
 // 最新の巡回日時。絞り込み前の全商品から取る(カテゴリで絞っても「今日」の基準は動かさない)。
@@ -1985,8 +1992,17 @@ function todayChangesOf(bucket, latestDay) {
   const changed = [];
   for (const e of EVENT_TYPE_CONFIG)
     for (const list of Object.values(bucket[e.key] || {}))
-      for (const p of list) if (changedOnDay(p, e.key, latestDay) || (!p.hidden && colorsAddedOn(p.history, latestDay))) changed.push(p);
-  return [...new Set(changed)];
+      for (const p of list) if (changedOnDay(p, e.key, latestDay)) changed.push(p);
+  // 対象の色が増えただけの商品。同じ商品が初値下げの欄にも入っているので、品番で1回だけ足す。
+  const seen = new Set(changed.map((p) => p.latest.product_id));
+  for (const e of EVENT_TYPE_CONFIG)
+    for (const list of Object.values(bucket[e.key] || {}))
+      for (const p of list) {
+        if (p.hidden || seen.has(p.latest.product_id) || !colorsAddedOn(p.history, latestDay)) continue;
+        seen.add(p.latest.product_id);
+        changed.push(p);
+      }
+  return changed;
 }
 
 function appendTodaySection(container, bucket, crawl) {
