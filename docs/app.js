@@ -1006,6 +1006,15 @@ function renderCard(product) {
     topRow.appendChild(storeBadge);
   }
 
+  const cardColorsAdded = colorsAddedOn(history, jstDayOf(latest.scraped_at));
+  if (cardColorsAdded) {
+    const addedBadge = document.createElement("span");
+    addedBadge.className = "scope-badge colors-added";
+    addedBadge.textContent = colorsAddedText(cardColorsAdded);
+    if (cardColorsAdded.added.length) addedBadge.title = "増えた色: " + cardColorsAdded.added.map((c) => (c.name ? `${c.name}(${c.code})` : c.code)).join("、");
+    topRow.appendChild(addedBadge);
+  }
+
   const scopeInfo = scopeInfoOf(latest);
   if (scopeInfo) {
     const scopeBadge = document.createElement("span");
@@ -1332,6 +1341,8 @@ function renderTableRow(product) {
   else if (unconfirmed) addNote(`未確認(最終確認 ${stageDateFormatter.format(new Date(latest.scraped_at))})`, "stale");
   const tableScope = scopeInfoOf(latest);
   if (tableScope) addNote(tableScope.text, "scope");
+  const rowColorsAdded = colorsAddedOn(history, jstDayOf(latest.scraped_at));
+  if (rowColorsAdded) addNote(colorsAddedText(rowColorsAdded), "scope");
   if (latest.price_type === "member") addNote("アプリ会員価格", "member");
   if (latest.price_type === "remarkdown") addNote("再値下げ", "remarkdown");
   const endDateText = formatLimitedPriceEndDate(latest.limited_price_end_date);
@@ -1933,6 +1944,37 @@ function changedOnDay(product, key, day) {
   return Boolean(at) && jstDayOf(at) === day;
 }
 
+// 一部の色だけの値下げ・期間限定で、その日に対象の色が増えた商品(価格は同じまま)。
+// 価格が動かないので「今日の変動」に出ず、「緊急値下げ(新色追加)」を拾えていないように
+// 見えていた(12/22 極暖ヒートテックカシミヤブレンドクルーネックT 3色→6色、12/24 本人の指摘)。
+// その日の最後の行と、前の日の最後の行の対象色を比べ、増えた色を返す。無ければ null。
+function colorsAddedOn(history, day) {
+  if (!Array.isArray(history) || history.length < 2) return null;
+  let cur = null;
+  let prev = null;
+  for (const h of history) {
+    const d = jstDayOf(h.scraped_at);
+    if (d === day) cur = h;
+    else if (d < day) prev = h;
+  }
+  const colorsOf = (h) =>
+    h && (h.scope_kind === "color" || h.scope_kind === "color_size") && Array.isArray(h.scope_detail?.colors) ? h.scope_detail.colors : null;
+  const before = colorsOf(prev);
+  if (!cur || !before || before.length === 0) return null;
+  if (cur.price !== prev.price) return null;
+  // 一部の色 → 全色(範囲が all/size)の広がりは、外れていた色が消えただけの場合と見分けられない
+  // (all の行は色の一覧を持たない)ので数えない。色の一覧どうしで増えたときだけ出す。
+  const now = colorsOf(cur);
+  if (!now) return null;
+  const had = new Set(before.map((c) => String(c.code)));
+  const added = now.filter((c) => !had.has(String(c.code)));
+  return added.length ? { from: before.length, to: now.length, added } : null;
+}
+
+function colorsAddedText(info) {
+  return `対象の色が増えた(${info.from}色→${info.to}色)`;
+}
+
 // 最新の巡回日時。絞り込み前の全商品から取る(カテゴリで絞っても「今日」の基準は動かさない)。
 function latestCrawlOf(bucket) {
   let latestAt = "";
@@ -1947,6 +1989,15 @@ function todayChangesOf(bucket, latestDay) {
   for (const e of EVENT_TYPE_CONFIG)
     for (const list of Object.values(bucket[e.key] || {}))
       for (const p of list) if (changedOnDay(p, e.key, latestDay)) changed.push(p);
+  // 対象の色が増えただけの商品。同じ商品が初値下げの欄にも入っているので、品番で1回だけ足す。
+  const seen = new Set(changed.map((p) => p.latest.product_id));
+  for (const e of EVENT_TYPE_CONFIG)
+    for (const list of Object.values(bucket[e.key] || {}))
+      for (const p of list) {
+        if (p.hidden || seen.has(p.latest.product_id) || !colorsAddedOn(p.history, latestDay)) continue;
+        seen.add(p.latest.product_id);
+        changed.push(p);
+      }
   return changed;
 }
 
@@ -1978,7 +2029,7 @@ function appendTodaySection(container, bucket, crawl) {
   if (changed.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = "この日に値下げ・期間限定入りした商品はありません。";
+    empty.textContent = "この日に値下げ・期間限定入り・対象の色が増えた商品はありません。";
     section.appendChild(empty);
   } else {
     const byCategory = new Map();
