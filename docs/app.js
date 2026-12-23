@@ -1962,13 +1962,8 @@ function colorsAddedOn(history, day) {
   const before = colorsOf(prev);
   if (!cur || !before || before.length === 0) return null;
   if (cur.price !== prev.price) return null;
-  // 一部の色だけ → 全色(範囲は all、サイズだけの制限なら size)に広がったときも、色が増えたとみなす。
-  if (cur.scope_kind === "all" || cur.scope_kind === "size") {
-    // 外れていた色が売り切れて消えただけでも all になるので、いまの色数が前の対象色より多いときだけ。
-    const nowTotal = cur.scope_detail?.total_colors ?? productAttributes.get(cur.product_id)?.colors?.length;
-    if (!Number.isFinite(nowTotal) || nowTotal <= before.length) return null;
-    return { from: before.length, to: "全", added: [] };
-  }
+  // 一部の色 → 全色(範囲が all/size)の広がりは、外れていた色が消えただけの場合と見分けられない
+  // (all の行は色の一覧を持たない)ので数えない。色の一覧どうしで増えたときだけ出す。
   const now = colorsOf(cur);
   if (!now) return null;
   const had = new Set(before.map((c) => String(c.code)));
