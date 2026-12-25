@@ -1,5 +1,5 @@
 {
-  "checked": "2026-12-24",
+  "checked": "2026-12-25",
   "items": [
     {
       "brand": "uniqlo",
@@ -12,7 +12,7 @@
       "price": 0,
       "url": "https://www.uniqlo.com/jp/ja/special-feature/nenmatsu-nenshi",
       "source": "UNIQLO年末年始スペシャルサイト",
-      "note": "開催中。チラシ更新日は12/25・12/28・12/30（以降1/1・1/3）。オンライン開始時刻の記載なし"
+      "note": "開催中。チラシ更新日は12/25・12/28・12/30（以降1/1・1/3）。12/25確認時点で「12/25(金)〜の年末特価」表示。オンライン開始時刻の記載なし"
     },
     {
       "brand": "gu",
@@ -25,7 +25,7 @@
       "price": 0,
       "url": "https://www.gu-global.com/jp/ja/feature/contents/special-week/women",
       "source": "GU年末祭特集ページ／GUプレスリリース（PR TIMES 2026-12-14）",
-      "note": "第一弾12/18〜12/24、第二弾12/25〜12/31で対象アイテム入れ替え。アプリ会員特別価格。オンライン開始時刻の記載なし（12/24時点の特集ページ表示は第一弾）"
+      "note": "第一弾12/18〜12/24、第二弾12/25〜12/31で対象アイテム入れ替え。アプリ会員特別価格。12/25確認時点で特集ページ表示は「第2弾 12.25[金]→31[木]」。オンライン開始時刻の記載なし"
     },
     {
       "brand": "uniqlo",
@@ -187,12 +187,12 @@
       "name": "サンリオキャラクターズ パジャマ（ベビー）",
       "productId": "E490410-000",
       "start": "2027-01-01",
-      "onlineStart": "",
+      "onlineStart": "08:15",
       "end": "",
       "price": 2490,
       "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B5%E3%83%B3%E3%83%AA%E3%82%AA%E3%82%AD%E3%83%A3%E3%83%A9%E3%82%AF%E3%82%BF%E3%83%BC%E3%82%BA%20%E3%83%91%E3%82%B8%E3%83%A3%E3%83%9E%20%E3%83%99%E3%83%93%E3%83%BC&queryRelaxationFlag=true",
       "source": "UNIQLO公式 商品ページ／年末祭・新年祭発表",
-      "note": "年末祭・新年祭発表では2027年1月1日登場・BABY 80〜120cm・全3柄。商品ページ表示は「1月上旬販売予定」で、オンライン開始時刻の記載なし（日付表示に食い違いあり）"
+      "note": "年末祭・新年祭発表では2027年1月1日登場・BABY 80〜120cm・全3柄。年末年始スペシャルサイト表示「オンラインストアは1月1日(金)午前8:15より販売開始」。商品ページ表示は「1月上旬販売予定」（日付表示に食い違いあり）"
     },
     {
       "brand": "uniqlo",
@@ -201,12 +201,12 @@
       "name": "サンリオキャラクターズ パジャマ（ベビー）",
       "productId": "E490411-000",
       "start": "2027-01-01",
-      "onlineStart": "",
+      "onlineStart": "08:15",
       "end": "",
       "price": 2490,
       "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B5%E3%83%B3%E3%83%AA%E3%82%AA%E3%82%AD%E3%83%A3%E3%83%A9%E3%82%AF%E3%82%BF%E3%83%BC%E3%82%BA%20%E3%83%91%E3%82%B8%E3%83%A3%E3%83%9E%20%E3%83%99%E3%83%93%E3%83%BC&queryRelaxationFlag=true",
       "source": "UNIQLO公式 商品ページ／年末祭・新年祭発表",
-      "note": "年末祭・新年祭発表では2027年1月1日登場・BABY 80〜120cm・全3柄。商品ページ表示は「1月上旬販売予定」で、オンライン開始時刻の記載なし（日付表示に食い違いあり）"
+      "note": "年末祭・新年祭発表では2027年1月1日登場・BABY 80〜120cm・全3柄。年末年始スペシャルサイト表示「オンラインストアは1月1日(金)午前8:15より販売開始」。商品ページ表示は「1月上旬販売予定」（日付表示に食い違いあり）"
     },
     {
       "brand": "uniqlo",
@@ -215,12 +215,26 @@
       "name": "サンリオキャラクターズ パジャマ（ベビー）",
       "productId": "E490412-000",
       "start": "2027-01-01",
-      "onlineStart": "",
+      "onlineStart": "08:15",
       "end": "",
       "price": 2490,
       "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B5%E3%83%B3%E3%83%AA%E3%82%AA%E3%82%AD%E3%83%A3%E3%83%A9%E3%82%AF%E3%82%BF%E3%83%BC%E3%82%BA%20%E3%83%91%E3%82%B8%E3%83%A3%E3%83%9E%20%E3%83%99%E3%83%93%E3%83%BC&queryRelaxationFlag=true",
       "source": "UNIQLO公式 商品ページ／年末祭・新年祭発表",
-      "note": "年末祭・新年祭発表では2027年1月1日登場・BABY 80〜120cm・全3柄。商品ページ表示は「1月上旬販売予定」で、オンライン開始時刻の記載なし（日付表示に食い違いあり）"
+      "note": "年末祭・新年祭発表では2027年1月1日登場・BABY 80〜120cm・全3柄。年末年始スペシャルサイト表示「オンラインストアは1月1日(金)午前8:15より販売開始」。商品ページ表示は「1月上旬販売予定」（日付表示に食い違いあり）"
+    },
+    {
+      "brand": "uniqlo",
+      "kind": "collab",
+      "line": "サンリオキャラクターズ",
+      "name": "サンリオキャラクターズ UTコレクション（BABY）",
+      "productId": "",
+      "start": "2027-01-01",
+      "onlineStart": "",
+      "end": "",
+      "price": 0,
+      "url": "https://www.uniqlo.com/jp/ja/special-feature/ut/lineup",
+      "source": "UNIQLO公式 UTコレクション LINEUP",
+      "note": "近日販売予定欄の表示「1月1日(金)販売予定」、対象BABY。具体的なオンライン開始時刻・価格は同欄に記載なし"
     },
     {
       "brand": "uniqlo",
@@ -486,6 +500,20 @@
       "url": "https://www.uniqlo.com/jp/ja/special-feature/ut/lineup",
       "source": "UNIQLO公式 UTコレクション LINEUP",
       "note": "近日販売予定欄の表示「2月下旬販売予定」、対象MEN。具体的日付・オンライン開始時刻・価格は同欄に記載なし"
+    },
+    {
+      "brand": "uniqlo",
+      "kind": "collab",
+      "line": "ソフィア・コッポラ/インポータント フラワーズ",
+      "name": "ソフィア・コッポラ/インポータント フラワーズ UTコレクション（WOMEN）",
+      "productId": "",
+      "start": "",
+      "onlineStart": "",
+      "end": "",
+      "price": 0,
+      "url": "https://www.uniqlo.com/jp/ja/special-feature/ut/lineup",
+      "source": "UNIQLO公式 UTコレクション LINEUP",
+      "note": "近日販売予定欄の表示「3月上旬販売予定」、対象WOMEN。具体的日付・オンライン開始時刻・価格は同欄に記載なし"
     },
     {
       "brand": "uniqlo",
