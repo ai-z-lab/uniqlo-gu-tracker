@@ -77,6 +77,10 @@ async function ensureLedger(client) {
       applied_at timestamptz not null default now()
     )
   `);
+  // 公開スキーマに置くので、匿名キーから読めないよう RLS を有効にしておく(ポリシーは作らない)。
+  // スクリプトは postgres 接続なので影響なし。作り直したときに Supabase の
+  // rls_disabled_in_public 警告が再発しないようにするため(Issue #137)。
+  await client.query('alter table public.schema_migrations enable row level security');
 }
 
 async function fetchApplied(client) {
