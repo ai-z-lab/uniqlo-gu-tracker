@@ -3,6 +3,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { markdownSiblingPrefix, limitedSiblingPrefix } from "./price-groups.mjs?v=20261216a";
 import { previewComparisonOf, previewComparisonLines } from "./preview-compare.mjs?v=20261216a";
 import { referencePriceOf, referenceLabelOf, groupByBase, maxRecordedByBase } from "./original-price.mjs?v=20261222b";
+import { continuingCandidatesOf, continuingMatchOf } from "./forecast-continuing.mjs?v=20261227a";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -2440,13 +2441,37 @@ function isForecastSuperseded(set) {
   return Boolean(start && latest && latest >= start);
 }
 
-function previewItemsFor(brand, gender) {
+// いま期間限定中で、そのまま続く商品(継続品)の候補。期間限定予想から継続品を外すのに使う(Issue #155)。
+let continuingCandidates = [];
+
+// 期間限定予想のうち、いま期間限定中で同じ価格・同じ終了日のまま続く商品(継続品)。
+// 継続品は一覧の「期間限定」に出ているので、予想には出さない(明日から始まるように二重に見えるため)。
+function forecastContinuingOf(brand, set, it) {
+  if (previewNamesOf(set).tab !== "期間限定予想") return null;
+  return continuingMatchOf(brand, it, set.until, continuingCandidates);
+}
+
+function previewSetItemsFor(brand, gender) {
   const set = previewSetFor(brand);
-  if (!set) return [];
-  if (set.until && jstDayOf(new Date()) > set.until) return [];
-  if (isForecastSuperseded(set)) return [];
-  return set.items
-    .filter((it) => gender === "all" || !it.gender || it.gender === gender)
+  if (!set) return null;
+  if (set.until && jstDayOf(new Date()) > set.until) return null;
+  if (isForecastSuperseded(set)) return null;
+  return { set, items: set.items.filter((it) => gender === "all" || !it.gender || it.gender === gender) };
+}
+
+// 継続品として予想から外した商品の数(見出しの下の説明に出す)。
+function previewSkippedCountFor(brand, gender) {
+  const found = previewSetItemsFor(brand, gender);
+  if (!found) return 0;
+  const skipped = found.items.filter((it) => forecastContinuingOf(brand, found.set, it));
+  return gender === "all" ? new Set(skipped.map((it) => `${it.name}|${it.price}`)).size : skipped.length;
+}
+
+function previewItemsFor(brand, gender) {
+  const found = previewSetItemsFor(brand, gender);
+  if (!found) return [];
+  return found.items
+    .filter((it) => !forecastContinuingOf(brand, found.set, it))
     .map((it) => {
       if (it.normal != null) return it;
       const normal = trackerNormalFor(brand, it);
@@ -2503,6 +2528,13 @@ function appendPreviewSection(container) {
   note.className = "count-note";
   note.textContent = `${set.note}(確認 ${set.checked.slice(5).replace("-", "/")})`;
   section.appendChild(note);
+  const skippedCount = previewSkippedCountFor(state.brand, state.gender);
+  if (skippedCount > 0) {
+    const skippedNote = document.createElement("p");
+    skippedNote.className = "count-note";
+    skippedNote.textContent = `いま期間限定中で、同じ価格・同じ期間のまま続く${skippedCount}品は、一覧の「期間限定」に出ているのでここには出していません。`;
+    section.appendChild(skippedNote);
+  }
 
   const fmt = new Intl.NumberFormat("ja-JP", { style: "currency", currency: "JPY", maximumFractionDigits: 0 });
   // チラシ由来(期間限定予想)のカードは、ふだんの「期間限定」のカードと同じ形にする(本人の指摘、2026-11-26)。
@@ -3904,6 +3936,7 @@ async function main() {
   renderUpdated(data);
   index = buildIndex(data);
   trackerNormalByName = buildTrackerNormalLookup(data);
+  continuingCandidates = continuingCandidatesOf(data.map(normalizeListingRow), { lastCrawlDay: lastCrawlDayOf(data), linesOf: (id) => productLines.get(id) });
   latestLimitedDayByBrand = latestLimitedDaysOf(data);
   lastCrawlDayAll = lastCrawlDayOf(data);
   updateTabs();
