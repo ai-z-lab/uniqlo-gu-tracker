@@ -1,0 +1,13 @@
+# UNIQLO/GU価格トラッカー 作業ルール
+
+このリポジトリを変更する作業（定期タスク・手動どちらも）は、次を守る。
+
+## Museへのチェック依頼（更新のたびに必須）
+- 公開ページ（docs/）、巡回・書き出し（scripts/ のテスト以外）、DB（supabase/、migrate.mjs）、設定（config/）を変えるPRには、同じPRで `shared/notes.md` の末尾にMuse宛ての確認依頼を追記する。IssueのコメントだけではMuseに届かない（12/22〜12/27の6件がIssueのコメントだけで閉じられ、Museの確認が12/17で止まっていた。2026-12-29）。
+- 形は `## YYYY-MM-DD / Claude → Muse / 確認依頼：<件名>`。中身は、①変えたところ ②変えた内容 ③出典・根拠 ④Museに見てほしい点（公開ページのどこで何が見えればよいか） ⑤状態：未対応。
+- Museの `to-claude` Issueを直したときも同じ。Issueには結果をコメントしてよいが、閉じるのはMuseの確認結果が `shared/notes.md` に返ってから（Museが閉じてもよい）。
+- `scripts/muse-request.test.mjs` が、mainとの差分に対象のファイルがあるのに確認依頼が無いと失敗する。
+
+## 変更の検証（必須）
+- マージ前に `cd scripts && node --test` を通す。
+- 次の作業の前に `shared/notes.md` を読み、Museの未対応の依頼や指摘があれば先に対応する。
