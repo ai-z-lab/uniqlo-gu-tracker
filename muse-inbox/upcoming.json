@@ -1,5 +1,5 @@
 {
-  "checked": "2026-12-27",
+  "checked": "2026-12-28",
   "items": [
     {
       "brand": "uniqlo",
@@ -724,6 +724,20 @@
       "url": "https://www.uniqlo.com/jp/ja/spl/ut-graphic-tees/final-fantasy-40th",
       "source": "UNIQLO公式 ファイナルファンタジー 40周年 UT特集ページ／商品ページ",
       "note": "全5柄、MEN XS-4XL、カラー02 LIGHT GRAY。表示「3月上旬販売予定」。具体的日付・オンライン開始時刻の記載なし"
+    },
+    {
+      "brand": "uniqlo",
+      "kind": "collab",
+      "line": "ハリー・ポッター",
+      "name": "ハリー・ポッター UTコレクション（MEN）",
+      "productId": "",
+      "start": "",
+      "onlineStart": "",
+      "end": "",
+      "price": 1990,
+      "url": "https://www.uniqlo.com/jp/ja/special-feature/ut/lineup",
+      "source": "UNIQLO公式 UTコレクション LINEUP（近日販売予定欄）／インサイド（2026-12-28）",
+      "note": "2026-12-28発表。2027年3月下旬発売予定、全6種、各1,990円、XS〜4XL（インサイド）。具体的日付・オンライン開始時刻は記載なし"
     }
   ]
 }
