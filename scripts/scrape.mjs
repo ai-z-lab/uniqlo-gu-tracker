@@ -35,6 +35,7 @@ import { imageUrlOfItem } from './product-image.mjs';
 import { attributesFromDetail, detailRefOf } from './product-attributes.mjs';
 import { productFlagRows, STORE_FLAGS } from './product-flags.mjs';
 import { buildMuseExport, EXPORT_BUCKET } from './muse-export.mjs';
+import { notifyMuse } from './muse-notify.mjs';
 import { computeScope, hasPartialScopeFlag } from './product-scope.mjs';
 import { categorizeProduct } from './categorize.mjs';
 import { baseProductId, familyOfEventType, isFirstSeenForProduct } from '../docs/price-groups.mjs';
@@ -3944,6 +3945,14 @@ async function main() {
     await exportForMuse();
   } catch (err) {
     console.log(`::warning title=muse-export::書き出しに失敗: ${err?.message ?? err}`);
+  }
+
+  // 新しい期間限定・値下げが始まった日は、Muse宛ての確認依頼を shared/notes.md に足す(muse-notify.mjs)。
+  // 失敗しても巡回全体は成功扱い。
+  try {
+    await notifyMuse(supabase);
+  } catch (err) {
+    console.log(`::warning title=muse-notify::Museへの確認依頼の追加に失敗: ${err?.message ?? err}`);
   }
 
   await waitNewArrivals(newArrivalsRun, 8 * 60 * 1000);
