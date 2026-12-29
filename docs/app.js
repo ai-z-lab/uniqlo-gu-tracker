@@ -5,6 +5,18 @@ import { previewComparisonOf, previewComparisonLines } from "./preview-compare.m
 import { referencePriceOf, referenceLabelOf, groupByBase, maxRecordedByBase } from "./original-price.mjs?v=20261222b";
 import { continuingCandidatesOf, continuingMatchOf } from "./forecast-continuing.mjs?v=20261227a";
 import { forecastItemStartOf, forecastItemVisible, forecastLaterStartOf } from "./forecast-start.mjs?v=20261229a";
+import { fetchAllPages } from "./paged-fetch.mjs?v=20261229b";
+
+// 読み込みの速さを測る(?perf を付けたときだけ、画面の上に所要時間を出す)。
+// ?legacy を付けると、以前と同じ読み方(数ページずつ順に待つ)で読む。速さの比べ用。
+const PAGE_PARAMS = new URLSearchParams(location.search);
+const PERF = PAGE_PARAMS.has("perf");
+const LEGACY_FETCH = PAGE_PARAMS.has("legacy");
+const perfMarks = {};
+const perfMark = (name) => { perfMarks[name] = performance.now(); };
+// 表ごとの読み方。最初のページで行数を受け取り、残りを並行して頼む(paged-fetch.mjs)。
+const pagedOptions = (concurrency, legacyConcurrency) =>
+  LEGACY_FETCH ? { pageSize: PAGE_SIZE, concurrency: legacyConcurrency, useCount: false } : { pageSize: PAGE_SIZE, concurrency };
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -3148,31 +3160,29 @@ async function fetchOlderChangePoints() {
     // 商品名・ブランド・性別・カテゴリは、窓より前にしか記録のないコラボ商品を
     // ニュースの発売日と結ぶのに使う(それより前のコラボの集計)。
     let columns = "product_id, event_type, price, list_price, currency, scraped_at, limited_price_end_date, price_type, product_name, brand, gender, category" + SCOPE_COLUMNS;
-    const probe = await supabase.from("price_change_points").select(columns).limit(1);
-    if (probe.error) columns = columns.replace(SCOPE_COLUMNS, "");
-    const fetchPage = (from) =>
+    // 以前は列の有無を1行だけ読んで確かめてから読んでいた(ビューの計算が1回余分にかかる)。
+    // いまは最初のページで確かめ、列が無いときだけ列を外して読み直す。
+    if (LEGACY_FETCH) {
+      const probe = await supabase.from("price_change_points").select(columns).limit(1);
+      if (probe.error) columns = columns.replace(SCOPE_COLUMNS, "");
+    }
+    const fetchPage = (from, withCount) =>
       supabase
         .from("price_change_points")
-        .select(columns)
+        .select(columns, withCount ? { count: "exact" } : undefined)
         .lt("scraped_at", HISTORY_SINCE)
         .order("product_id", { ascending: true })
         .order("scraped_at", { ascending: true })
         .range(from, from + PAGE_SIZE - 1);
-    const PARALLEL = 4;
-    let done = false;
-    for (let from = 0; !done && from < 100000; from += PAGE_SIZE * PARALLEL) {
-      const results = await Promise.all(Array.from({ length: PARALLEL }, (_, i) => fetchPage(from + i * PAGE_SIZE)));
-      for (const { data, error } of results) {
-        if (error) throw error;
-        for (const r of data) {
-          if (!map.has(r.product_id)) map.set(r.product_id, []);
-          map.get(r.product_id).push(normalizeListingRow(r));
-        }
-        if (data.length < PAGE_SIZE) {
-          done = true;
-          break;
-        }
-      }
+    let res = await fetchAllPages(fetchPage, { ...pagedOptions(6, 4), maxRows: 100000 });
+    if (res.error && /scope_/.test(`${res.error.message ?? ""}`) && columns.includes(SCOPE_COLUMNS)) {
+      columns = columns.replace(SCOPE_COLUMNS, "");
+      res = await fetchAllPages(fetchPage, { ...pagedOptions(6, 4), maxRows: 100000 });
+    }
+    if (res.error) throw res.error;
+    for (const r of res.rows) {
+      if (!map.has(r.product_id)) map.set(r.product_id, []);
+      map.get(r.product_id).push(normalizeListingRow(r));
     }
   } catch (err) {
     console.warn("price_change_points を読めませんでした(値下げの段階は直近の範囲だけで数えます):", err?.message ?? err);
@@ -3183,48 +3193,36 @@ async function fetchOlderChangePoints() {
 
 async function fetchPriceEvents() {
   const since = HISTORY_SINCE;
-  const rows = [];
-  const fetchPage = (from) =>
+  const fetchPage = (from, withCount) =>
     supabase
       .from("price_events")
-      .select(priceEventColumns)
+      .select(priceEventColumns, withCount ? { count: "exact" } : undefined)
       .gte("scraped_at", since)
       .order("scraped_at", { ascending: false })
       .range(from, from + PAGE_SIZE - 1);
 
-  // 1ページずつ順に取ると行数が増えたとき(キッズ追加後は35日で4万行超)に遅いので、
-  // 数ページずつ並行で取る。どこかで1ページ分に満たなければ、そこが最後。
-  const PARALLEL = 6;
+  // 以前は数ページずつ順に待って読んでいた(キッズ追加後は35日で4万行近く、7〜8往復)。
+  // いまは最初のページで行数を受け取り、残りを並行して頼む(paged-fetch.mjs)。
+  if (LEGACY_FETCH) await fetchPage(0); // 以前の「列の確かめ」の1往復(比べ用)
   // まだDBに無い列(範囲・写真)を外して読み直す。どちらが欠けていても価格は出す。
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const probe = await fetchPage(0);
-    const message = `${probe.error?.message ?? ""}`;
-    if (probe.error && /image_url/.test(message) && priceEventColumns.includes(IMAGE_COLUMNS)) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetchAllPages(fetchPage, { ...pagedOptions(8, 6), maxRows: MAX_ROWS });
+    const message = `${res.error?.message ?? ""}`;
+    if (res.error && /image_url/.test(message) && priceEventColumns.includes(IMAGE_COLUMNS)) {
       console.warn("image_url 列がまだDBに無いため、写真なしで読み込みます");
       priceEventColumns = priceEventColumns.replace(IMAGE_COLUMNS, "");
-    } else if (probe.error && /scope_/.test(message) && priceEventColumns.includes(SCOPE_COLUMNS)) {
+      continue;
+    }
+    if (res.error && /scope_/.test(message) && priceEventColumns.includes(SCOPE_COLUMNS)) {
       console.warn("scope_kind 列がまだDBに無いため、対象範囲なしで読み込みます");
       priceEventColumns = priceEventColumns.replace(SCOPE_COLUMNS, "");
-    } else {
-      break;
+      continue;
     }
+    if (res.error) return { rows: null, error: res.error };
+    if (res.truncated) console.warn(`price_events: ${MAX_ROWS}行の上限に達しました。これより古い履歴は読み込んでいません。`);
+    return { rows: res.rows, error: null };
   }
-
-  for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE * PARALLEL) {
-    const starts = [];
-    for (let i = 0; i < PARALLEL && from + i * PAGE_SIZE < MAX_ROWS; i++) starts.push(from + i * PAGE_SIZE);
-    const results = await Promise.all(starts.map(fetchPage));
-    for (const { data, error } of results) {
-      if (error) return { rows: null, error };
-      rows.push(...data);
-      if (data.length < PAGE_SIZE) return { rows, error: null };
-    }
-  }
-
-  console.warn(
-    `price_events: ${MAX_ROWS}行の上限に達しました。これより古い履歴は読み込んでいません。`
-  );
-  return { rows, error: null };
+  return { rows: null, error: new Error("price_events を読めませんでした") };
 }
 
 // 画面上部の「最終更新」。今朝の巡回がもう入ったのか、まだ昨日のデータなのかを
@@ -3289,16 +3287,18 @@ async function checkCrawlInProgress() {
 async function fetchRegularPrices() {
   const map = new Map();
   try {
-    for (let from = 0; from < 100000; from += PAGE_SIZE) {
-      const { data, error } = await supabase
-        .from("regular_prices")
-        .select("product_id, regular_price")
-        .order("product_id", { ascending: true })
-        .range(from, from + PAGE_SIZE - 1);
-      if (error) throw error;
-      for (const r of data) map.set(r.product_id, r.regular_price);
-      if (data.length < PAGE_SIZE) break;
-    }
+    const res = await fetchAllPages(
+      (from, withCount) =>
+        supabase
+          .from("regular_prices")
+          .select("product_id, regular_price", withCount ? { count: "exact" } : undefined)
+          .order("product_id", { ascending: true })
+          .range(from, from + PAGE_SIZE - 1),
+      pagedOptions(4, 1),
+    );
+    if (res.error) throw res.error;
+    const data = res.rows;
+    for (const r of data) map.set(r.product_id, r.regular_price);
   } catch (err) {
     console.warn("regular_prices を読めませんでした(通常価格は出しません):", err?.message ?? err);
     return new Map();
@@ -3311,20 +3311,22 @@ async function fetchRegularPrices() {
 async function fetchProductLines() {
   const map = new Map();
   try {
-    for (let from = 0; from < 100000; from += PAGE_SIZE) {
-      const { data, error } = await supabase
-        .from("product_lines")
-        .select("product_id, line_label")
-        .order("product_id", { ascending: true })
-        .order("line_key", { ascending: true })
-        .range(from, from + PAGE_SIZE - 1);
-      if (error) throw error;
-      for (const r of data) {
-        const list = map.get(r.product_id) ?? [];
-        if (!list.includes(r.line_label)) list.push(r.line_label);
-        map.set(r.product_id, list);
-      }
-      if (data.length < PAGE_SIZE) break;
+    const res = await fetchAllPages(
+      (from, withCount) =>
+        supabase
+          .from("product_lines")
+          .select("product_id, line_label", withCount ? { count: "exact" } : undefined)
+          .order("product_id", { ascending: true })
+          .order("line_key", { ascending: true })
+          .range(from, from + PAGE_SIZE - 1),
+      pagedOptions(4, 1),
+    );
+    if (res.error) throw res.error;
+    const data = res.rows;
+    for (const r of data) {
+      const list = map.get(r.product_id) ?? [];
+      if (!list.includes(r.line_label)) list.push(r.line_label);
+      map.set(r.product_id, list);
     }
   } catch (err) {
     console.warn("product_lines を読めませんでした(ライン名は出しません):", err?.message ?? err);
@@ -3339,21 +3341,23 @@ async function fetchProductFlags() {
   const map = new Map();
   try {
     const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
-    for (let from = 0; from < 100000; from += PAGE_SIZE) {
-      const { data, error } = await supabase
-        .from("product_flags")
-        .select("product_id, flag_key")
-        .gte("checked_at", since)
-        .order("product_id", { ascending: true })
-        .order("flag_key", { ascending: true })
-        .range(from, from + PAGE_SIZE - 1);
-      if (error) throw error;
-      for (const r of data) {
-        const list = map.get(r.product_id) ?? [];
-        if (!list.includes(r.flag_key)) list.push(r.flag_key);
-        map.set(r.product_id, list);
-      }
-      if (data.length < PAGE_SIZE) break;
+    const res = await fetchAllPages(
+      (from, withCount) =>
+        supabase
+          .from("product_flags")
+          .select("product_id, flag_key", withCount ? { count: "exact" } : undefined)
+          .gte("checked_at", since)
+          .order("product_id", { ascending: true })
+          .order("flag_key", { ascending: true })
+          .range(from, from + PAGE_SIZE - 1),
+      pagedOptions(4, 1),
+    );
+    if (res.error) throw res.error;
+    const data = res.rows;
+    for (const r of data) {
+      const list = map.get(r.product_id) ?? [];
+      if (!list.includes(r.flag_key)) list.push(r.flag_key);
+      map.set(r.product_id, list);
     }
   } catch (err) {
     console.warn("product_flags を読めませんでした(店舗バッジは出しません):", err?.message ?? err);
@@ -3367,17 +3371,19 @@ async function fetchProductFlags() {
 async function fetchProductAttributes() {
   const map = new Map();
   try {
-    for (let from = 0; from < 100000; from += PAGE_SIZE) {
-      const { data, error } = await supabase
-        .from("product_attributes")
-        .select("product_id, search_text, colors")
-        .order("product_id", { ascending: true })
-        .range(from, from + PAGE_SIZE - 1);
-      if (error) throw error;
-      for (const r of data) {
-        map.set(r.product_id, { search: normalizeQuery(r.search_text ?? ""), colors: Array.isArray(r.colors) ? r.colors : [] });
-      }
-      if (data.length < PAGE_SIZE) break;
+    const res = await fetchAllPages(
+      (from, withCount) =>
+        supabase
+          .from("product_attributes")
+          .select("product_id, search_text, colors", withCount ? { count: "exact" } : undefined)
+          .order("product_id", { ascending: true })
+          .range(from, from + PAGE_SIZE - 1),
+      pagedOptions(4, 1),
+    );
+    if (res.error) throw res.error;
+    const data = res.rows;
+    for (const r of data) {
+      map.set(r.product_id, { search: normalizeQuery(r.search_text ?? ""), colors: Array.isArray(r.colors) ? r.colors : [] });
     }
   } catch (err) {
     console.warn("product_attributes を読めませんでした(検索は商品名だけ・対象カラーは出しません):", err?.message ?? err);
@@ -3403,17 +3409,19 @@ const baseProductId = (id) => String(id).replace(/-\d{2}$/, "");
 async function fetchProductReleases() {
   const rows = [];
   try {
-    for (let from = 0; from < 100000; from += PAGE_SIZE) {
-      const { data, error } = await supabase
-        .from("product_releases")
-        .select("product_id, color_code, brand, product_code, name, color_name, gender, category, lines, image_url, sizes, release_kind, release_date, release_period_label, release_month, release_period, coming_soon_at, first_price, on_sale, online_only, limited_store, first_seen_at, last_seen_at")
-        .order("product_id", { ascending: true })
-        .order("color_code", { ascending: true })
-        .range(from, from + PAGE_SIZE - 1);
-      if (error) throw error;
-      rows.push(...data);
-      if (data.length < PAGE_SIZE) break;
-    }
+    const res = await fetchAllPages(
+      (from, withCount) =>
+        supabase
+          .from("product_releases")
+          .select("product_id, color_code, brand, product_code, name, color_name, gender, category, lines, image_url, sizes, release_kind, release_date, release_period_label, release_month, release_period, coming_soon_at, first_price, on_sale, online_only, limited_store, first_seen_at, last_seen_at", withCount ? { count: "exact" } : undefined)
+          .order("product_id", { ascending: true })
+          .order("color_code", { ascending: true })
+          .range(from, from + PAGE_SIZE - 1),
+      pagedOptions(4, 1),
+    );
+    if (res.error) throw res.error;
+    const data = res.rows;
+    rows.push(...data);
   } catch (err) {
     console.warn("product_releases を読めませんでした(新作のタブは出しません):", err?.message ?? err);
     return [];
@@ -3901,6 +3909,15 @@ function appendNewArrivalsSection(container) {
   container.appendChild(section);
 }
 
+// ?perf のときだけ、読み込みの所要時間を画面の上に出す(ふだんは何も出さない)。
+function showPerf(rowCount) {
+  const sec = (name) => (perfMarks[name] != null ? `${(perfMarks[name] / 1000).toFixed(1)}秒` : "—");
+  const el = document.createElement("div");
+  el.className = "count-note";
+  el.textContent = `[perf${LEGACY_FETCH ? "・以前の読み方" : ""}] 一覧が出るまで ${sec("render")}(価格の記録 ${sec("events")}・${rowCount}行 / それより前の変化点 ${sec("older")} / 全データ ${sec("data")})`;
+  statusEl.after(el);
+}
+
 async function main() {
   const flagsPromise = fetchProductFlags();
   const regularPromise = fetchRegularPrices();
@@ -3909,7 +3926,9 @@ async function main() {
   const olderPromise = fetchOlderChangePoints();
   const releasesPromise = fetchProductReleases();
   const collabNewsPromise = fetchCollabNews();
+  if (PERF) olderPromise.then(() => perfMark("older"));
   const { rows: data, error } = await fetchPriceEvents();
+  perfMark("events");
 
   if (error) {
     statusEl.textContent = `データの読み込みに失敗しました: ${error.message}`;
@@ -3933,6 +3952,7 @@ async function main() {
   previewData = await previewPromise;
   productReleases = await releasesPromise;
   collabNews = await collabNewsPromise;
+  perfMark("data");
   rowsByProduct = new Map();
   for (const list of olderChangePoints.values()) for (const raw of list) {
     const r = normalizeListingRow(raw);
@@ -3955,6 +3975,8 @@ async function main() {
   lastCrawlDayAll = lastCrawlDayOf(data);
   updateTabs();
   renderContent();
+  perfMark("render");
+  if (PERF) showPerf(data.length);
 
   // 属性は後から読む。一覧は描き直さない(開いているグループが閉じてしまうため)。
   // 出ているカードの品番・対象カラーの行だけを書き換え、検索中のときだけ絞り込み直す。
