@@ -1,2 +1,5 @@
 node_modules/
 debug-output/
+scripts/page-check.png
+scripts/page-check-result.md
+test-output.txt

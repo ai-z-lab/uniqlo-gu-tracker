@@ -7,6 +7,7 @@ import { continuingCandidatesOf, continuingMatchOf } from "./forecast-continuing
 import { forecastItemStartOf, forecastItemVisible, forecastLaterStartOf } from "./forecast-start.mjs?v=20261229a";
 import { fetchAllPages } from "./paged-fetch.mjs?v=20261229b";
 import { snapshotUsable, snapshotEvents, snapshotOlder } from "./snapshot.mjs?v=20261229c";
+import { previewCategoryFor, isGoodsName, FALLBACK_CATEGORY } from "./category-rules.mjs?v=20261230a";
 
 // 読み込みの速さを測る(?perf を付けたときだけ、画面の上に所要時間を出す)。
 // ?legacy を付けると、以前と同じ読み方(数ページずつ順に待つ)で読む。速さの比べ用。
@@ -2340,31 +2341,39 @@ function previewNamesOf(set) {
   };
 }
 
-// 先行公開の商品のカテゴリ。巡回データの分類(scripts/scrape.mjs の CATEGORY_KEYWORDS)と同じ規則を、商品名から当てはめる。
-const PREVIEW_CATEGORY_RULES = {
-  uniqlo: [
-    ["ワンピース", ["ワンピース", "オールインワン", "サロペット", "ジャンプスーツ"]],
-    ["インナー・ルームウェア", ["インナー", "ヒートテック", "極暖", "ルームウェア", "パジャマ", "肌着", "スリープ", "ブラトップ", "ワイヤレスブラ", "ブラジャー", "スポーツブラ", "ブラキャミ", "ショーツ", "エアリズム", "キャミソール", "タンクトップ", "ステテコ", "リラコ", "タイツ", "レギンス", "ラウンジ"]],
-    ["アウター", ["ジャケット", "コート", "ブルゾン", "ダウン", "アウター", "マウンテンパーカ", "ベスト", "フリース", "カバーオール"]],
-    ["ビジネス", ["スーツ", "セットアップ", "スラックス", "ビジネス", "ネクタイ"]],
-    ["トップス", ["Tシャツ", "ポロシャツ"]],
-    ["シャツ", ["シャツ", "ブラウス"]],
-    ["パンツ", ["パンツ", "デニム", "ジーンズ", "スカート", "ショートパンツ", "ジョガー", "キュロット", "チノ", "ジョーツ"]],
-    ["トップス", ["カットソー", "ニット", "セーター", "スウェット", "パーカ", "カーディガン", "トップス", "プルオーバー", "ノースリーブ"]],
-  ],
-  gu: [
-    ["ワンピース", ["ワンピース", "オールインワン", "サロペット", "ジャンプスーツ"]],
-    ["アウター", ["ジャケット", "コート", "ブルゾン", "ダウン", "アウター", "マウンテンパーカ", "ベスト", "カバーオール"]],
-    ["パンツ", ["パンツ", "デニム", "ジーンズ", "スカート", "ショートパンツ", "ショーツ", "ジョガー", "キュロット", "チノ", "スラックス", "ジョーツ", "トラウザー"]],
-    ["トップス", ["Tシャツ", "カットソー", "ニット", "セーター", "スウェット", "シャツ", "ブラウス", "パーカ", "カーディガン", "トップス", "プルオーバー", "タンクトップ", "キャミソール", "ノースリーブ", "チュニック", "ラウンジ"]],
-  ],
-};
-function previewCategoryOf(brand, rawName) {
-  const name = String(rawName ?? "").normalize("NFKC");
-  for (const [category, keywords] of PREVIEW_CATEGORY_RULES[brand] ?? []) {
-    if (keywords.some((k) => name.includes(k))) return category;
+// 先行公開の商品のカテゴリ。巡回データに同じ商品があればその分類、無ければ巡回と同じ規則(docs/category-rules.mjs)で商品名から決める。
+// 以前はここに規則の写しを持っていて、巡回側と食い違った(Issue #167)。
+function previewCategoryOf(brand, it) {
+  return previewCategoryFor(brand, it.name, trackerMatchesFor(brand, it).map((c) => c.category));
+}
+
+// 自動点検(.github/workflows/page-check.yml)用。?check で開いたときだけ、期間限定予想の中身を window に出す。
+// チラシ(muse-inbox)の各商品が、出ている(カテゴリつき)・継続品で外した・期間外 のどれかを点検が突き合わせる。
+function exposePageCheck() {
+  const brands = {};
+  for (const brand of ["uniqlo", "gu"]) {
+    const set = previewSetFor(brand);
+    if (!set) continue;
+    const visible = new Set(forecastVisibleItemsOf(set));
+    brands[brand] = {
+      tab: previewNamesOf(set).tab,
+      fallback: FALLBACK_CATEGORY[brand],
+      items: set.items.map((it) => ({
+        name: it.name,
+        gender: it.gender ?? null,
+        price: it.price,
+        status: !visible.has(it) ? "out_of_period" : forecastContinuingOf(brand, set, it) ? "continuing" : "shown",
+        category: previewCategoryOf(brand, it),
+        fromTracker: trackerMatchesFor(brand, it).some((c) => c.category),
+        goods: isGoodsName(it.name),
+        start: forecastItemStartOf(it, previewStartOf(set)),
+        until: it.until || set.until || null,
+      })),
+      today: jstDayOf(new Date()),
+      latestLimitedDay: latestLimitedDayByBrand.get(brand) ?? null,
+    };
   }
-  return brand === "gu" ? "グッズ・その他" : "その他";
+  window.__pageCheck = { appVersion: document.querySelector('script[src*="app.js"]')?.getAttribute("src") ?? null, brands };
 }
 
 // 通常価格が書かれていない先行の商品(チラシ読み取りなど)に、巡回データの通常価格を突き合わせる。
@@ -2398,7 +2407,7 @@ function buildTrackerNormalLookup(rows) {
     if (!map.has(key)) map.set(key, []);
     // 「いま」の価格は、最新の巡回で確認でき、期間限定が終わっていない行だけ使う(古い・終了した価格を出さない)。
     const fresh = !isLimitedOfferOver(latest, todayJst) && (lastCrawlDay === null || jstDayOf(latest.scraped_at) >= lastCrawlDay);
-    map.get(key).push({ gender: latest.gender || "unknown", original, current: fresh ? latest.price : null });
+    map.get(key).push({ gender: latest.gender || "unknown", original, current: fresh ? latest.price : null, category: latest.category || null });
   }
   return map;
 }
@@ -2515,7 +2524,7 @@ function appendPreviewSection(container) {
   };
   const matcher = makeProductMatcher(state.query);
   let items = previewItemsFor(state.brand, state.gender)
-    .map((it) => ({ ...it, category: previewCategoryOf(state.brand, it.name) }))
+    .map((it) => ({ ...it, category: previewCategoryOf(state.brand, it) }))
     // 上の「カテゴリ」「検索」の絞り込みを、先行公開の一覧にも効かせる。
     .filter((it) => (!state.category || it.category === state.category) && (!matcher || matcher({ latest: { product_name: it.name }, category: it.category })));
   // 「すべて」では、男女どちらにも出す商品(性別なし)や、同じ商品名・同じ価格のメンズ/ウィメンズを1枚にまとめる。
@@ -4013,6 +4022,7 @@ async function main() {
   renderContent();
   perfMark("render");
   if (PERF) showPerf(data.length);
+  if (PAGE_PARAMS.has("check")) exposePageCheck();
 
   // 属性は後から読む。一覧は描き直さない(開いているグループが閉じてしまうため)。
   // 出ているカードの品番・対象カラーの行だけを書き換え、検索中のときだけ絞り込み直す。
