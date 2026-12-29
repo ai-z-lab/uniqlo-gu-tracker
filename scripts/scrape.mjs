@@ -3774,6 +3774,16 @@ async function waitNewArrivals(run, maxMs) {
   return result;
 }
 
+// 公開ページの最初の表示用の「軽いデータ」(site_snapshot)を作り直す。中身はDBの関数
+// refresh_site_snapshot()(migration 0022)が price_events と price_change_points から作る。
+async function refreshSiteSnapshot() {
+  if (!supabase) return;
+  const started = Date.now();
+  const { data, error } = await supabase.rpc('refresh_site_snapshot');
+  if (error) throw new Error(error.message);
+  console.log(`site_snapshot: 価格の記録 ${data?.events ?? '?'}行・変化点 ${data?.older ?? '?'}行を ${((Date.now() - started) / 1000).toFixed(1)}秒で作り直した(最新 ${data?.latest_scraped_at ?? '?'})`);
+}
+
 async function main() {
   if (DEBUG_URL) {
     const token = DEBUG_URL.trim();
@@ -3785,6 +3795,8 @@ async function main() {
     if (token === CATEGORY_BACKFILL_TOKEN || token === `${CATEGORY_BACKFILL_TOKEN}-dry`) {
       // 記録済みの全商品のカテゴリを、公式の分類で付け直す。
       await backfillOfficialCategories(await loadSources(), { dryRun: token.endsWith('-dry') });
+      // 記録のカテゴリを書き換えたので、公開ページの軽いデータも作り直す(古いカテゴリのまま残さない)。
+      if (!token.endsWith('-dry')) await refreshSiteSnapshot();
       return;
     }
     if (token === 'lines-dry') {
@@ -3803,6 +3815,11 @@ async function main() {
     }
     if (token === MUSE_EXPORT_TOKEN) {
       await exportForMuse();
+      return;
+    }
+    // 軽いデータ(site_snapshot)だけを作り直す。巡回の最後と同じ処理(失敗したら実行を失敗にする)。
+    if (token === 'site-snapshot') {
+      await refreshSiteSnapshot();
       return;
     }
     if (token === DETAIL_SHAPE_PROBE_TOKEN) {
@@ -3831,6 +3848,7 @@ async function main() {
     }
     if (token === CLEANUP_REVISIT_TOKEN) {
       await cleanupRevisitTestRows();
+      await refreshSiteSnapshot(); // 記録を消したので、軽いデータも作り直す
       return;
     }
     if (token === DRY_RUN_TOKEN) {
@@ -3945,6 +3963,14 @@ async function main() {
     await exportForMuse();
   } catch (err) {
     console.log(`::warning title=muse-export::書き出しに失敗: ${err?.message ?? err}`);
+  }
+
+  // 公開ページの最初の表示用の「軽いデータ」(site_snapshot)を作り直す(migration 0022)。
+  // 価格の記録を全部書き終えた後に呼ぶ。失敗しても公開ページは表から読むので、巡回全体は成功扱い。
+  try {
+    await refreshSiteSnapshot();
+  } catch (err) {
+    console.log(`::warning title=site-snapshot::軽いデータの作り直しに失敗: ${err?.message ?? err}`);
   }
 
   // 新しい期間限定・値下げが始まった日は、Muse宛ての確認依頼を shared/notes.md に足す(muse-notify.mjs)。

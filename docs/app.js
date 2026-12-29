@@ -6,12 +6,16 @@ import { referencePriceOf, referenceLabelOf, groupByBase, maxRecordedByBase } fr
 import { continuingCandidatesOf, continuingMatchOf } from "./forecast-continuing.mjs?v=20261227a";
 import { forecastItemStartOf, forecastItemVisible, forecastLaterStartOf } from "./forecast-start.mjs?v=20261229a";
 import { fetchAllPages } from "./paged-fetch.mjs?v=20261229b";
+import { snapshotUsable, snapshotEvents, snapshotOlder } from "./snapshot.mjs?v=20261229c";
 
 // 読み込みの速さを測る(?perf を付けたときだけ、画面の上に所要時間を出す)。
 // ?legacy を付けると、以前と同じ読み方(数ページずつ順に待つ)で読む。速さの比べ用。
 const PAGE_PARAMS = new URLSearchParams(location.search);
 const PERF = PAGE_PARAMS.has("perf");
 const LEGACY_FETCH = PAGE_PARAMS.has("legacy");
+// ?nosnap を付けると、軽いデータ(site_snapshot)を使わずに表から読む(比べ用)。?legacy でも使わない。
+const USE_SNAPSHOT = !LEGACY_FETCH && !PAGE_PARAMS.has("nosnap");
+let dataSource = "表";
 const perfMarks = {};
 const perfMark = (name) => { perfMarks[name] = performance.now(); };
 // 表ごとの読み方。最初のページで行数を受け取り、残りを並行して頼む(paged-fetch.mjs)。
@@ -3153,8 +3157,35 @@ const HISTORY_SINCE = new Date(Date.now() - HISTORY_WINDOW_DAYS * 24 * 60 * 60 *
 
 // 窓より前の変化点を読む。ビューがまだ無い・読めないときは空にして、窓の中だけの
 // 計算に戻す(段階が少なく出るだけで、一覧は止めない)。
-async function fetchOlderChangePoints() {
+function groupOlderChangePoints(rows) {
   const map = new Map();
+  for (const r of rows) {
+    if (!map.has(r.product_id)) map.set(r.product_id, []);
+    map.get(r.product_id).push(normalizeListingRow(r));
+  }
+  return map;
+}
+
+// 巡回の最後に作る軽いデータ(site_snapshot、migration 0022)。価格の記録と、それより前の変化点が
+// 1行にまとまっていて、表から1,000行ずつ読むより速い。price_events の最新の記録と同じ時点で
+// 作られたときだけ使い、違えば(巡回中・作り損ね・まだ無い) null を返して、今までどおり表から読む。
+async function fetchSnapshot() {
+  try {
+    const [snapRes, latestRes] = await Promise.all([
+      supabase.from("site_snapshot").select("built_at, events_since, older_before, latest_scraped_at, payload").eq("id", "main").maybeSingle(),
+      supabase.from("price_events").select("scraped_at").order("scraped_at", { ascending: false }).limit(1),
+    ]);
+    if (snapRes.error || latestRes.error) return null;
+    const snap = snapRes.data;
+    const liveLatest = latestRes.data?.[0]?.scraped_at;
+    return snapshotUsable(snap, { liveLatest, historySince: HISTORY_SINCE }) ? snap : null;
+  } catch (err) {
+    console.warn("軽いデータを読めませんでした(表から読みます):", err?.message ?? err);
+    return null;
+  }
+}
+
+async function fetchOlderChangePoints() {
   try {
     // 一部の色だけの値下げを見分ける列(0019)。まだ無いときは列なしで読み直す。
     // 商品名・ブランド・性別・カテゴリは、窓より前にしか記録のないコラボ商品を
@@ -3180,15 +3211,11 @@ async function fetchOlderChangePoints() {
       res = await fetchAllPages(fetchPage, { ...pagedOptions(6, 4), maxRows: 100000 });
     }
     if (res.error) throw res.error;
-    for (const r of res.rows) {
-      if (!map.has(r.product_id)) map.set(r.product_id, []);
-      map.get(r.product_id).push(normalizeListingRow(r));
-    }
+    return groupOlderChangePoints(res.rows);
   } catch (err) {
     console.warn("price_change_points を読めませんでした(値下げの段階は直近の範囲だけで数えます):", err?.message ?? err);
     return new Map();
   }
-  return map;
 }
 
 async function fetchPriceEvents() {
@@ -3914,7 +3941,7 @@ function showPerf(rowCount) {
   const sec = (name) => (perfMarks[name] != null ? `${(perfMarks[name] / 1000).toFixed(1)}秒` : "—");
   const el = document.createElement("div");
   el.className = "count-note";
-  el.textContent = `[perf${LEGACY_FETCH ? "・以前の読み方" : ""}] 一覧が出るまで ${sec("render")}(価格の記録 ${sec("events")}・${rowCount}行 / それより前の変化点 ${sec("older")} / 全データ ${sec("data")})`;
+  el.textContent = `[perf・${LEGACY_FETCH ? "以前の読み方" : dataSource}] 一覧が出るまで ${sec("render")}(価格の記録 ${sec("events")}・${rowCount}行 / それより前の変化点 ${sec("older")} / 全データ ${sec("data")})`;
   statusEl.after(el);
 }
 
@@ -3923,11 +3950,14 @@ async function main() {
   const regularPromise = fetchRegularPrices();
   const linesPromise = fetchProductLines();
   const previewPromise = fetchPreview();
-  const olderPromise = fetchOlderChangePoints();
   const releasesPromise = fetchProductReleases();
   const collabNewsPromise = fetchCollabNews();
+  // 軽いデータが使えればそれを、使えなければ今までどおり表から読む(中身は同じ)。
+  const snap = USE_SNAPSHOT ? await fetchSnapshot() : null;
+  if (snap) dataSource = "軽いデータ";
+  const olderPromise = snap ? Promise.resolve(groupOlderChangePoints(snapshotOlder(snap, HISTORY_SINCE))) : fetchOlderChangePoints();
   if (PERF) olderPromise.then(() => perfMark("older"));
-  const { rows: data, error } = await fetchPriceEvents();
+  const { rows: data, error } = snap ? { rows: snapshotEvents(snap, HISTORY_SINCE), error: null } : await fetchPriceEvents();
   perfMark("events");
 
   if (error) {
