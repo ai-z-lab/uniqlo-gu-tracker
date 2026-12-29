@@ -4,6 +4,7 @@ import { markdownSiblingPrefix, limitedSiblingPrefix } from "./price-groups.mjs?
 import { previewComparisonOf, previewComparisonLines } from "./preview-compare.mjs?v=20261216a";
 import { referencePriceOf, referenceLabelOf, groupByBase, maxRecordedByBase } from "./original-price.mjs?v=20261222b";
 import { continuingCandidatesOf, continuingMatchOf } from "./forecast-continuing.mjs?v=20261227a";
+import { forecastItemStartOf, forecastItemVisible, forecastLaterStartOf } from "./forecast-start.mjs?v=20261229a";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -2431,14 +2432,19 @@ function latestLimitedDaysOf(rows) {
   return map;
 }
 
-// 期間限定予想は、期間の初日にそのブランドの期間限定の記録が入ったら出さない(Issue #107)。
-// 初日からは本物の期間限定価格が一覧に出るので、予想と並ぶと二重表示になるため。
+// 期間限定予想は、商品の開始日にそのブランドの期間限定の記録が入ったら、その商品を出さない(Issue #107)。
+// 開始日からは本物の期間限定価格が一覧に出るので、予想と並ぶと二重表示になるため。
 // その巡回がまだ(失敗した日や、別ブランドだけ記録された日も含む)なら予想を出し続ける。
-function isForecastSuperseded(set) {
-  if (previewNamesOf(set).tab !== "期間限定予想") return false;
-  const start = previewStartOf(set);
-  const latest = latestLimitedDayByBrand.get(set.brand);
-  return Boolean(start && latest && latest >= start);
+// 開始日は商品ごとに見る(12/30号と1/1開始分が同じチラシに並ぶとき、12/30の巡回で1/1開始分まで消さない。Issue #160)。
+function forecastVisibleItemsOf(set) {
+  const isForecast = previewNamesOf(set).tab === "期間限定予想";
+  const opts = {
+    setStart: previewStartOf(set),
+    setUntil: set.until,
+    today: jstDayOf(new Date()),
+    latestLimitedDay: isForecast ? latestLimitedDayByBrand.get(set.brand) : null,
+  };
+  return set.items.filter((it) => forecastItemVisible(it, opts));
 }
 
 // いま期間限定中で、そのまま続く商品(継続品)の候補。期間限定予想から継続品を外すのに使う(Issue #155)。
@@ -2454,9 +2460,9 @@ function forecastContinuingOf(brand, set, it) {
 function previewSetItemsFor(brand, gender) {
   const set = previewSetFor(brand);
   if (!set) return null;
-  if (set.until && jstDayOf(new Date()) > set.until) return null;
-  if (isForecastSuperseded(set)) return null;
-  return { set, items: set.items.filter((it) => gender === "all" || !it.gender || it.gender === gender) };
+  const visible = forecastVisibleItemsOf(set);
+  if (visible.length === 0) return null;
+  return { set, items: visible.filter((it) => gender === "all" || !it.gender || it.gender === gender) };
 }
 
 // 継続品として予想から外した商品の数(見出しの下の説明に出す)。
@@ -2600,6 +2606,14 @@ function appendPreviewSection(container) {
       fact.textContent = previewNamesOf(set).fact;
       facts.appendChild(fact);
     }
+    // まとまりより後に始まる商品(12/30号のチラシの中の1/1開始分など)は、開始日の印を付ける(Issue #160)。
+    const laterStart = fromFlyer ? forecastLaterStartOf(it, previewStartOf(set)) : null;
+    if (laterStart) {
+      const t = document.createElement("span");
+      t.className = "fact fact-condition";
+      t.textContent = `${Number(laterStart.slice(5, 7))}月${Number(laterStart.slice(8, 10))}日から`;
+      facts.appendChild(t);
+    }
     // 「一部の色・サイズのみ」「オンライン限定」など、対象に条件がある商品は、カードに目立つ印を付ける。
     for (const tag of Array.isArray(it.tags) ? it.tags : []) {
       const t = document.createElement("span");
@@ -2630,7 +2644,7 @@ function appendPreviewSection(container) {
     // 先行公開の価格が前回と同じ・いまの値下げと同じなら、実質の値下げではないと分かるようにする。
     if (it.productId) {
       const history = rowsByProduct.get(`${state.brand}-${it.productId}`) ?? [];
-      const comparison = previewComparisonOf(history, { start: previewStartOf(set), lastCrawlDay: lastCrawlDayAll });
+      const comparison = previewComparisonOf(history, { start: forecastItemStartOf(it, previewStartOf(set)), lastCrawlDay: lastCrawlDayAll });
       for (const line of previewComparisonLines(it.price, comparison)) {
         const el = document.createElement("div");
         el.className = line.warn ? "ident preview-compare warn" : "ident preview-compare";
