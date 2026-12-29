@@ -1,0 +1,35 @@
+# 置き先: .github/workflows/check.yml
+# PR と main への反映(muse-inbox のチラシを含む)のたびにテストを走らせる。
+# チラシの商品が小物以外「その他」に落ちると scripts/forecast-category.test.mjs が失敗する(Issue #167)。
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+
+      - name: Install dependencies
+        working-directory: scripts
+        run: npm ci
+
+      - name: Run tests
+        working-directory: scripts
+        run: node --test

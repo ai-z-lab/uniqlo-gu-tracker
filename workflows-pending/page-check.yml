@@ -1,0 +1,86 @@
+# 置き先: .github/workflows/page-check.yml
+# 公開ページの実物点検(scripts/page-check.mjs)。デプロイ後・巡回後・チラシ(muse-inbox)反映後と、毎日1回。
+# キャッシュを避けてスマホ幅で開き、問題があれば to-claude のIssueを立てる(同じ題の開いたIssueがあればコメントを足す)。
+name: Page check
+
+on:
+  workflow_run:
+    workflows:
+      - Deploy GitHub Pages
+      - Scrape prices
+    types:
+      - completed
+  push:
+    branches:
+      - main
+    paths:
+      - "muse-inbox/**"
+  schedule:
+    - cron: "37 23 * * *" # 08:37 JST(朝の巡回のあと)
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: page-check
+  cancel-in-progress: false
+
+jobs:
+  page-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+
+      - name: Install dependencies
+        working-directory: scripts
+        run: npm ci
+
+      - name: Install Playwright browser
+        timeout-minutes: 6
+        working-directory: scripts
+        run: npx playwright install --with-deps chromium
+
+      - name: Check public page
+        id: check
+        working-directory: scripts
+        run: node page-check.mjs
+
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: page-check
+          path: |
+            scripts/page-check.png
+            scripts/page-check-result.md
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Open to-claude issue on failure
+        if: failure() && steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        working-directory: scripts
+        run: |
+          title="公開ページの自動点検で問題"
+          body="$(cat page-check-result.md)
+
+          実行記録: ${RUN_URL}"
+          num=$(gh issue list --state open --label to-claude --search "in:title ${title}" --json number,title --jq ".[] | select(.title == \"${title}\") | .number" | head -1)
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body "$body"
+          else
+            gh issue create --title "$title" --label to-claude --body "$body"
+          fi

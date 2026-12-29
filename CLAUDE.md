@@ -14,6 +14,6 @@
 
 ## 変更の検証（必須）
 - マージ前に `cd scripts && node --test` を通す。
-- 公開ページの実物点検は `scripts/page-check.mjs`（`cd scripts && node page-check.mjs`、Playwright）。キャッシュを避けてスマホ幅で開き、Museのチラシが全部取り込まれているか、期間限定予想が小物以外「その他」に落ちていないか、始まる前の予想を消していないか・終わった予想を出していないか、はみ出し・エラーが無いかを見る。自動で毎回走らせるワークフロー（check.yml・page-check.yml）は、ClaudeのGitHub権限ではワークフローを追加できないため未登録（2026-12-30、本人の追加待ち）。
+- 公開ページの実物点検は `scripts/page-check.mjs`（`cd scripts && node page-check.mjs`、Playwright）。キャッシュを避けてスマホ幅で開き、Museのチラシが全部取り込まれているか、期間限定予想が小物以外「その他」に落ちていないか、始まる前の予想を消していないか・終わった予想を出していないか、はみ出し・エラーが無いかを見る。自動で毎回走らせるワークフロー（check.yml・page-check.yml）は、ClaudeのGitHub権限ではワークフローを追加できないため、中身を `workflows-pending/` に置き、.github/workflows/ への配置をMuseに依頼（2026-12-30）。
 - カテゴリの規則は `docs/category-rules.mjs` の1つだけ（巡回と公開ページの期間限定予想が共用）。公開ページ側に規則の写しを作らない（Issue #167）。
 - 次の作業の前に `shared/notes.md` を読み、Museの未対応の依頼や指摘があれば先に対応する。
