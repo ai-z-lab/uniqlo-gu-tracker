@@ -1,0 +1,43 @@
+# 置き先: .github/workflows/page-check.yml
+# 公開ページ(docs/)が壊れていないかの確認。定期実行はせず手動のみ。
+# 実行手順は docs/runbook.md の「ページ表示の確認」。
+name: Page check
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+
+      - name: Install dependencies
+        working-directory: scripts
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        working-directory: scripts
+        run: npx playwright install --with-deps chromium
+
+      - name: Check pages
+        working-directory: scripts
+        run: node page-check.mjs
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: page-check-screenshots
+          path: scripts/page-check-out/
+          if-no-files-found: ignore
