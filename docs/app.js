@@ -3205,10 +3205,16 @@ async function fetchOlderChangePoints() {
         .order("product_id", { ascending: true })
         .order("scraped_at", { ascending: true })
         .range(from, from + PAGE_SIZE - 1);
-    let res = await fetchAllPages(fetchPage, { ...pagedOptions(6, 4), maxRows: 100000 });
+    // このビューは1ページごとに全履歴を計算し直すので、同時に頼みすぎると時間切れで落ちることがある
+    // (落ちると値下げの段階が直近の範囲だけになる)。同時は3枚までにし、落ちたら1枚ずつ読み直す。
+    let res = await fetchAllPages(fetchPage, { ...pagedOptions(3, 4), maxRows: 100000 });
     if (res.error && /scope_/.test(`${res.error.message ?? ""}`) && columns.includes(SCOPE_COLUMNS)) {
       columns = columns.replace(SCOPE_COLUMNS, "");
-      res = await fetchAllPages(fetchPage, { ...pagedOptions(6, 4), maxRows: 100000 });
+      res = await fetchAllPages(fetchPage, { ...pagedOptions(3, 4), maxRows: 100000 });
+    }
+    if (res.error) {
+      console.warn("price_change_points を1枚ずつ読み直します:", res.error?.message ?? res.error);
+      res = await fetchAllPages(fetchPage, { pageSize: PAGE_SIZE, concurrency: 1, useCount: false, maxRows: 100000 });
     }
     if (res.error) throw res.error;
     return groupOlderChangePoints(res.rows);
