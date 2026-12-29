@@ -3,6 +3,8 @@
 // app.js と scripts/snapshot.test.mjs の両方から読む。
 
 // 軽いデータを使ってよいか。巡回の最新の記録と同じ時点で作られていて、作ってから2日以内(区切りを切り直せる範囲)。
+// 既にある記録を書き換える処理(カテゴリの付け直し・テスト行の削除・マイグレーション)は、終わったあとに
+// 軽いデータを作り直す(scripts/scrape.mjs・scripts/migrate.mjs)。最新の時刻だけでは書き換えに気づけないため。
 export function snapshotUsable(snap, { liveLatest, now = Date.now(), historySince } = {}) {
   if (!snap?.payload || snap.payload.v !== 1) return false;
   if (!snap.latest_scraped_at || !liveLatest) return false;

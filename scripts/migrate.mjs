@@ -234,6 +234,17 @@ async function main() {
       console.log('OK');
     }
     console.log(`${pending.length} 件を適用した`);
+    // 公開ページの「軽いデータ」(site_snapshot、0022)は price_events から作るので、マイグレーションで
+    // 記録を書き換えたときに古いまま残らないよう作り直す。関数がまだ無ければ何もしない。失敗しても適用は成功扱い。
+    try {
+      const { rows } = await client.query("select to_regprocedure('public.refresh_site_snapshot()') is not null as ok");
+      if (rows[0]?.ok) {
+        const res = await client.query('select public.refresh_site_snapshot() as r');
+        console.log(`軽いデータ(site_snapshot)を作り直した: ${JSON.stringify(res.rows[0]?.r)}`);
+      }
+    } catch (err) {
+      console.log(`::warning title=site-snapshot::軽いデータの作り直しに失敗: ${err.message}`);
+    }
   } finally {
     await client.end().catch(() => {});
   }

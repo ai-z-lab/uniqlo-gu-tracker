@@ -3795,6 +3795,8 @@ async function main() {
     if (token === CATEGORY_BACKFILL_TOKEN || token === `${CATEGORY_BACKFILL_TOKEN}-dry`) {
       // 記録済みの全商品のカテゴリを、公式の分類で付け直す。
       await backfillOfficialCategories(await loadSources(), { dryRun: token.endsWith('-dry') });
+      // 記録のカテゴリを書き換えたので、公開ページの軽いデータも作り直す(古いカテゴリのまま残さない)。
+      if (!token.endsWith('-dry')) await refreshSiteSnapshot();
       return;
     }
     if (token === 'lines-dry') {
@@ -3846,6 +3848,7 @@ async function main() {
     }
     if (token === CLEANUP_REVISIT_TOKEN) {
       await cleanupRevisitTestRows();
+      await refreshSiteSnapshot(); // 記録を消したので、軽いデータも作り直す
       return;
     }
     if (token === DRY_RUN_TOKEN) {
