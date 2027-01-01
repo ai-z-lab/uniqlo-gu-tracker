@@ -11,9 +11,10 @@ function jstDay(value) {
   return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-// ライン名・コラボ名の比べ用: 空白を除いて小文字に。「UNIQLO and 〇〇」の「UNIQLO and」は落とす。
+// ライン名・コラボ名の比べ用: 空白と「.」などの区切り記号を除いて小文字に。「UNIQLO and 〇〇」の「UNIQLO and」は落とす。
+// チラシは「PRINCESSE tam.tam」、公式のライン名は「PRINCESSE tam tam」と書くので、記号の違いで別物にしない(Issue #173)。
 function labelKey(text) {
-  return String(text ?? "").normalize("NFKC").replace(/\s+/g, "").toLowerCase().replace(/^uniqloand/, "");
+  return String(text ?? "").normalize("NFKC").replace(/[\s.'’_\-・·]+/g, "").toLowerCase().replace(/^uniqloand/, "");
 }
 
 // 巡回の商品名: 頭の KIDS/BABY/GIRLS/BOYS を落とし、空白を除いて小文字に。
@@ -50,8 +51,17 @@ function isSubsequence(part, whole) {
 
 // 名前の部分が巡回の商品名に当たるか。頭の数文字が同じで、部分の文字が順に入っていること
 // (「ヒートテックT」→「ヒートテッククルーネックT」、「ヒートテックコットンT」→「ヒートテックコットンクルーネックT」)。
-function partMatches(part, stem) {
+// チラシがロゴで見せて商品名から省く素材名。巡回の商品名の頭にあれば、外した名前でも比べる
+// (チラシ「KIDS ウルトラストレッチセット」＝公式「エアリズムウルトラストレッチセット」。Issue #173)。
+const FLYER_DROPPED_PREFIXES = ["エアリズム"];
+
+function partMatchesStem(part, stem) {
   return stem.startsWith(part.slice(0, Math.min(4, part.length))) && isSubsequence(part, stem);
+}
+
+function partMatches(part, stem) {
+  if (partMatchesStem(part, stem)) return true;
+  return FLYER_DROPPED_PREFIXES.some((pre) => !part.startsWith(pre) && stem.startsWith(pre) && partMatchesStem(part, stem.slice(pre.length)));
 }
 
 // 巡回の記録から、継続品の候補(最新の巡回で期間限定中・終了日が分かる商品)を作る。
