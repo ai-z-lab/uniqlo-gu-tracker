@@ -62,3 +62,27 @@ test('最新の巡回日でない記録・期間限定でない記録は候補�
   );
   assert.equal(markdown.length, 0);
 });
+
+// 2027-01-02 08:47(日本時間)の巡回で期間限定中・1/3まで続く商品(Issue #173)。
+// 1/3号外チラシの「リブハイネックT (UNIQLO and PRINCESSE tam.tam)」「KIDS ウルトラストレッチセット」が、継続品なのに予想に出ていた。
+test('コラボ名の記号の違い・チラシが省く素材名(エアリズム)でも継続品と見分ける', () => {
+  const rows0102 = [
+    ['P1', '極暖ヒートテックカシミヤブレンドリブハイネックT', 'women', 1990, 'PRINCESSE tam tam'],
+    ['P2', 'エアリズムウルトラストレッチセット', 'kids', 1990, null],
+    ['P3', 'サンエックスユニバース エアリズムウルトラストレッチセット', 'kids', 1990, 'サンエックスユニバース（UT）'],
+  ].map(([id, name, gender, price]) => ({
+    product_id: id, brand: 'uniqlo', product_name: name, gender, price, limited_price_end_date: '2027-01-03',
+    event_type: 'limited', scraped_at: '2027-01-01T23:47:00Z',
+  }));
+  const lines0102 = { P1: ['PRINCESSE tam tam'], P3: ['サンエックスユニバース（UT）'] };
+  const c = continuingCandidatesOf(rows0102, { lastCrawlDay: '2027-01-02', linesOf: (id) => lines0102[id] ?? [] });
+  const cont = (it) => Boolean(continuingMatchOf('uniqlo', it, '2027-01-07', c));
+  assert.equal(cont({ name: '極暖ヒートテックカシミヤブレンド リブハイネックT (UNIQLO and PRINCESSE tam.tam)', price: 1990, gender: 'women', until: '2027-01-03' }), true);
+  assert.equal(cont({ name: 'KIDS ウルトラストレッチセット', price: 1990, until: '2027-01-03' }), true);
+  // 別のコラボ名・大人向け・別の終了日には当てない
+  assert.equal(cont({ name: '極暖ヒートテックカシミヤブレンド リブハイネックT (JW ANDERSON)', price: 1990, gender: 'women', until: '2027-01-03' }), false);
+  assert.equal(cont({ name: 'ウルトラストレッチセット', price: 1990, until: '2027-01-03' }), false);
+  assert.equal(cont({ name: 'KIDS ウルトラストレッチセット', price: 1990, until: '2027-01-07' }), false);
+  // 素材名の無いチラシ名を、別の素材の商品に当てない
+  assert.equal(cont({ name: 'KIDS ヒートテックT・タイツ', price: 1990, until: '2027-01-03' }), false);
+});

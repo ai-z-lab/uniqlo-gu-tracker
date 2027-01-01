@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 import { markdownSiblingPrefix, limitedSiblingPrefix } from "./price-groups.mjs?v=20261216a";
 import { previewComparisonOf, previewComparisonLines } from "./preview-compare.mjs?v=20261216a";
 import { referencePriceOf, referenceLabelOf, groupByBase, maxRecordedByBase } from "./original-price.mjs?v=20261222b";
-import { continuingCandidatesOf, continuingMatchOf } from "./forecast-continuing.mjs?v=20261227a";
+import { continuingCandidatesOf, continuingMatchOf } from "./forecast-continuing.mjs?v=20270102a";
 import { forecastItemStartOf, forecastItemVisible, forecastLaterStartOf } from "./forecast-start.mjs?v=20261229a";
 import { fetchAllPages } from "./paged-fetch.mjs?v=20261229b";
 import { snapshotUsable, snapshotEvents, snapshotOlder } from "./snapshot.mjs?v=20261229c";
