@@ -36,3 +36,12 @@ test('buildNotice：火曜は臨時と書かない・何も無ければ出さな
   assert.doesNotMatch(s, /臨時/);
   assert.equal(buildNotice('2026-12-29', 'gu', {}), null);
 });
+
+test('readAllRows：1,000行で切れずに最後まで辿る(Issue #175 のレビュー指摘)', async () => {
+  const { readAllRows } = await import('./muse-notify.mjs');
+  const all = Array.from({ length: 2345 }, (_, i) => ({ i }));
+  const seen = [];
+  const rows = await readAllRows(async (a, b) => { seen.push([a, b]); return { data: all.slice(a, b + 1), error: null }; });
+  assert.equal(rows.length, 2345);
+  assert.deepEqual(seen, [[0, 999], [1000, 1999], [2000, 2999]]);
+});

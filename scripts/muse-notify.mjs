@@ -62,6 +62,18 @@ export function buildNotice(date, brand, { limited = [], markdown = [] }) {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
+// PostgREST は1回に1,000行までしか返さず、超えた分は黙って切り捨てる(docs/app.js の fetchAllPages と同じ理由)。
+// build(from, to) で range を付けた問い合わせを作り、最後まで辿る。
+export async function readAllRows(build, pageSize = 1000) {
+  const out = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await build(from, from + pageSize - 1);
+    if (error) throw error;
+    out.push(...(data ?? []));
+    if (!data || data.length < pageSize) return out;
+  }
+}
+
 async function arrivalEntries(supabase, { date, since, current }) {
   const out = [];
   for (const brand of ['uniqlo', 'gu']) {
@@ -69,13 +81,13 @@ async function arrivalEntries(supabase, { date, since, current }) {
     const inboxPath = path.join(repoRoot, 'muse-inbox', `${brand}.json`);
     if (!existsSync(inboxPath)) continue;
     const inbox = JSON.parse(readFileSync(inboxPath, 'utf8'));
-    const { data: rows, error } = await supabase.from('price_events')
+    const rows = await readAllRows((a, b) => supabase.from('price_events')
       .select('brand, product_id, event_type, product_name, gender, price, limited_price_end_date, scraped_at')
       .eq('brand', brand).gte('scraped_at', since.toISOString()).lt('scraped_at', new Date(since.getTime() + 24 * 3600_000).toISOString())
-      .limit(20000);
-    if (error) throw error;
-    if (!rows?.length) continue;
-    const { data: lineRows } = await supabase.from('product_lines').select('product_id, line_label').eq('brand', brand).limit(20000);
+      .order('id', { ascending: true }).range(a, b));
+    if (!rows.length) continue;
+    const lineRows = await readAllRows((a, b) => supabase.from('product_lines').select('product_id, line_label')
+      .eq('brand', brand).order('product_id', { ascending: true }).order('line_key', { ascending: true }).range(a, b));
     const lines = new Map();
     for (const r of lineRows ?? []) lines.set(r.product_id, [...(lines.get(r.product_id) ?? []), r.line_label]);
     const gaps = forecastArrivalGaps(brand, inbox, rows, { today: date, linesOf: (id) => lines.get(id) });
@@ -97,13 +109,9 @@ export async function notifyMuse(supabase, { now = new Date(), push = process.en
   const since = new Date(`${date}T00:00:00+09:00`);
   const prev = new Date(since.getTime() - 24 * 3600_000);
   const cols = 'brand, product_id, event_type, product_name, limited_price_end_date';
-  const read = async (from, to, types) => {
-    const { data, error } = await supabase.from('price_events').select(cols)
-      .gte('scraped_at', from.toISOString()).lt('scraped_at', to.toISOString())
-      .in('event_type', types).limit(10000);
-    if (error) throw error;
-    return data ?? [];
-  };
+  const read = (from, to, types) => readAllRows((a, b) => supabase.from('price_events').select(cols)
+    .gte('scraped_at', from.toISOString()).lt('scraped_at', to.toISOString())
+    .in('event_type', types).order('id', { ascending: true }).range(a, b));
   const LIMITED = ['limited', 'first_limited'];
   const todayLimited = await read(since, new Date(since.getTime() + 24 * 3600_000), LIMITED);
   const prevLimited = await read(prev, since, LIMITED);
