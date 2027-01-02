@@ -53,10 +53,15 @@ function isSubsequence(part, whole) {
 // (「ヒートテックT」→「ヒートテッククルーネックT」、「ヒートテックコットンT」→「ヒートテックコットンクルーネックT」)。
 // チラシがロゴで見せて商品名から省く素材名。巡回の商品名の頭にあれば、外した名前でも比べる
 // (チラシ「KIDS ウルトラストレッチセット」＝公式「エアリズムウルトラストレッチセット」。Issue #173)。
-const FLYER_DROPPED_PREFIXES = ["エアリズム"];
+// チラシ「コンパクトベスト」＝公式「パフテックコンパクトベスト」(Issue #175)。
+const FLYER_DROPPED_PREFIXES = ["エアリズム", "パフテック"];
 
 function partMatchesStem(part, stem) {
-  return stem.startsWith(part.slice(0, Math.min(4, part.length))) && isSubsequence(part, stem);
+  if (stem.startsWith(part.slice(0, Math.min(4, part.length))) && isSubsequence(part, stem)) return true;
+  // 英字の頭(EZY など)と商品の種類(ジーンズ)が同じなら、間の型名をチラシが省いたとみなす
+  // (チラシ ウィメンズ「EZYジーンズ」＝公式「EZYワイドストレートジーンズ」。Issue #175)。
+  const m = part.match(/^([a-z0-9]{2,})([^a-z0-9].+)$/);
+  return Boolean(m && m[2].length >= 3 && stem.startsWith(m[1]) && stem.endsWith(m[2]));
 }
 
 function partMatches(part, stem) {

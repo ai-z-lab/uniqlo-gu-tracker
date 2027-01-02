@@ -86,3 +86,24 @@ test('コラボ名の記号の違い・チラシが省く素材名(エアリズ�
   // 素材名の無いチラシ名を、別の素材の商品に当てない
   assert.equal(cont({ name: 'KIDS ヒートテックT・タイツ', price: 1990, until: '2027-01-03' }), false);
 });
+
+test('1/3号外：チラシが素材名・型名を省いた名前でも、切り替え後の期間限定に当たる(Issue #175)', () => {
+  const rows = [
+    ['パフテックコンパクトベスト', 'men', 3990, '2027-01-07'],
+    ['パフテックコンパクトベスト', 'women', 3990, '2027-01-07'],
+    ['EZYワイドストレートジーンズ', 'women', 3990, '2027-01-07'],
+    ['EZYジーンズ', 'men', 3990, '2027-01-07'],
+  ].map(([name, gender, price, until], i) => ({
+    product_id: `Q${i}`, brand: 'uniqlo', product_name: name, gender, price, limited_price_end_date: until,
+    event_type: 'limited', scraped_at: '2027-01-02T17:45:00Z',
+  }));
+  const cands = continuingCandidatesOf(rows, { lastCrawlDay: '2027-01-03', linesOf: () => [] });
+  const hit = (it) => Boolean(continuingMatchOf('uniqlo', it, '2027-01-07', cands));
+  assert.ok(hit({ name: 'コンパクトベスト', gender: 'women', price: 3990 }));
+  assert.ok(hit({ name: 'コンパクトベスト', gender: 'men', price: 3990 }));
+  assert.ok(hit({ name: 'EZYジーンズ', gender: 'women', price: 3990 }));
+  assert.ok(hit({ name: 'EZYジーンズ', gender: 'men', price: 3990 }));
+  // 価格や種類が違えば当たらない
+  assert.ok(!hit({ name: 'コンパクトベスト', gender: 'women', price: 2990 }));
+  assert.ok(!hit({ name: 'EZYワイドパンツ', gender: 'women', price: 3990 }));
+});
