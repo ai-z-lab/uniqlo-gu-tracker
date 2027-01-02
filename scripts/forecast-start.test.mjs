@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { forecastItemStartOf, forecastItemVisible, forecastLaterStartOf } from '../docs/forecast-start.mjs';
+import { forecastItemStartOf, forecastItemStarted, forecastItemVisible, forecastLaterStartOf } from '../docs/forecast-start.mjs';
 
 const at1230 = { name: 'A', price: 1290, until: '2026-12-31' };
 const at0101 = { name: 'B', price: 990, until: '2027-01-03', scope: '1/1から。3日間だけの半額以下' };
@@ -14,21 +14,31 @@ test('商品の開始日：from、注記の「1/1から」(翌年)、まとま�
   assert.equal(forecastItemStartOf({ scope: 'サイズ110〜160cm' }, '2026-12-30'), '2026-12-30');
 });
 
-test('12/30の巡回で期間限定が入っても、1/1開始の商品は残る', () => {
-  const opts = { setStart: '2026-12-30', setUntil: '2026-12-31', today: '2026-12-30', latestLimitedDay: '2026-12-30' };
+test('開始日を迎え、その商品の期間限定が記録されたら消える。ほかの商品の記録では消えない(Issue #160・#175)', () => {
+  const recorded = new Set(['A']);
+  const arrived = (it) => recorded.has(it.name);
+  const opts = { setStart: '2026-12-30', setUntil: '2026-12-31', today: '2026-12-30', arrived };
   assert.equal(forecastItemVisible(at1230, opts), false);
-  assert.equal(forecastItemVisible(at0101, opts), true);
-  // 1/1の巡回が入ったら消える
-  assert.equal(forecastItemVisible(at0101, { ...opts, today: '2027-01-01', latestLimitedDay: '2027-01-01' }), false);
-  // まとまりの until(12/31)を過ぎても、商品の until(1/3)までは巡回前なら残る
-  assert.equal(forecastItemVisible(at0101, { ...opts, today: '2027-01-01', latestLimitedDay: '2026-12-31' }), true);
+  // 1/1開始の商品は、12/30に同じ名前の記録があっても開始日前なので残る
+  assert.equal(forecastItemVisible(at0101, { ...opts, arrived: () => true }), true);
+  // 1/1になっても、その商品の期間限定が記録されるまでは残る(切り替え前の0時台の巡回で消さない。Issue #175)
+  assert.equal(forecastItemVisible(at0101, { ...opts, today: '2027-01-01' }), true);
+  // 記録されたら消える
+  recorded.add('B');
+  assert.equal(forecastItemVisible(at0101, { ...opts, today: '2027-01-01' }), false);
 });
 
 test('巡回前(12/29)は両方出る。終了日を過ぎたら出ない', () => {
-  const opts = { setStart: '2026-12-30', setUntil: '2026-12-31', today: '2026-12-29', latestLimitedDay: '2026-12-29' };
+  const opts = { setStart: '2026-12-30', setUntil: '2026-12-31', today: '2026-12-29', arrived: () => true };
   assert.equal(forecastItemVisible(at1230, opts), true);
   assert.equal(forecastItemVisible(at0101, opts), true);
-  assert.equal(forecastItemVisible(at0101, { ...opts, today: '2027-01-04' }), false);
+  assert.equal(forecastItemVisible(at0101, { ...opts, today: '2027-01-04', arrived: () => false }), false);
+});
+
+test('開始日を迎えたか(切り替え待ちの印)', () => {
+  assert.equal(forecastItemStarted(at0101, { setStart: '2026-12-30', today: '2026-12-31' }), false);
+  assert.equal(forecastItemStarted(at0101, { setStart: '2026-12-30', today: '2027-01-01' }), true);
+  assert.equal(forecastItemStarted(at1230, { setStart: '2026-12-30', today: '2026-12-30' }), true);
 });
 
 test('まとまりより後に始まる商品だけ開始日の印が付く', () => {

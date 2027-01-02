@@ -2,9 +2,10 @@
 // キャッシュを避けて公開ページをスマホ幅(390px)で開き、次を確かめる。1つでも外れたら失敗し、to-claude のIssueを立てる。
 //  1. 公開されている app.js の版が、このコミットの docs/index.html と同じか(デプロイ・キャッシュの取り残し)
 //  2. Museのチラシ(muse-inbox/*.json)の商品が、公開ページの期間限定予想に全部取り込まれているか
-//     (出ている／継続品で外した／期間外 のどれか。どれでもない商品があれば失敗)
+//     (出ている／継続品で外した／期間限定に移った／期間外 のどれか。どれでもない商品があれば失敗)
 //  3. 出ている期間限定予想の商品が、小物以外「その他」(GUは「グッズ・その他」)に落ちていないか(Issue #167)
 //  4. 始まる前の予想を消していないか、終わった予想を出していないか(Issue #160)
+//  4b. 開始日の切り替え(日本時間3時)のあとの巡回でも、期間限定に移っていない予想が無いか(取りこぼし。Issue #175)
 //  5. スマホ幅で横にはみ出していないか、スクリプトのエラーが出ていないか
 // 使い方: node page-check.mjs  (PAGE_URL で開く先を変えられる。結果は page-check-result.md に書く)
 import { chromium } from 'playwright';
@@ -63,10 +64,13 @@ function evaluate(run) {
   // 期間限定予想の出し分け(Issue #160)：始まる前の商品を消していないか、終わった商品を出していないか。
   for (const [brand, b] of Object.entries(run.check.brands ?? {})) {
     if (!b.today) continue;
-    const hiddenEarly = b.items.filter((it) => it.status === 'out_of_period' && it.start && b.today < it.start && !(b.latestLimitedDay && b.latestLimitedDay >= it.start));
+    const hiddenEarly = b.items.filter((it) => (it.status === 'out_of_period' || it.status === 'arrived') && it.start && b.today < it.start);
     if (hiddenEarly.length) problems.push(`${brand}: 始まる前なのに消えている予想 ${hiddenEarly.length}品：${hiddenEarly.slice(0, 10).map((it) => it.name).join('、')}`);
     const shownLate = b.items.filter((it) => it.status === 'shown' && it.until && b.today > it.until);
     if (shownLate.length) problems.push(`${brand}: 終わったのに出ている予想 ${shownLate.length}品：${shownLate.slice(0, 10).map((it) => it.name).join('、')}`);
+    // 開始日を迎えて、切り替え(日本時間3時)より後に巡回したのに、まだ予想のまま(期間限定に記録されていない)商品。
+    const stuck = b.items.filter((it) => it.status === 'shown' && it.started && it.start && b.lastCrawlAt && new Date(b.lastCrawlAt) >= new Date(`${it.start}T03:00:00+09:00`));
+    if (stuck.length) problems.push(`${brand}: 開始日の巡回のあとも期間限定に移っていない予想 ${stuck.length}品（取りこぼし）：${stuck.slice(0, 15).map((it) => `${it.name} ${it.price}円`).join('、')}`);
   }
   if (run.scrollWidth > run.innerWidth + 1) problems.push(`スマホ幅(390px)で横にはみ出している（幅 ${run.scrollWidth}px）。`);
   for (const e of run.errors) problems.push(`スクリプトのエラー：${e}`);
@@ -98,7 +102,8 @@ const lines = [`# 公開ページの点検（${new Date().toISOString()}）`, ''
 if (run?.check?.brands) {
   for (const [brand, b] of Object.entries(run.check.brands)) {
     const count = (s) => b.items.filter((it) => it.status === s).length;
-    lines.push(`- ${brand} ${b.tab}（今日 ${b.today}・期間限定の記録 ${b.latestLimitedDay ?? 'なし'}）: 出ている ${count('shown')}・継続品で外した ${count('continuing')}・期間外 ${count('out_of_period')}`);
+    const waiting = b.items.filter((it) => it.status === 'shown' && it.started).length;
+    lines.push(`- ${brand} ${b.tab}（今日 ${b.today}・最終巡回 ${b.lastCrawlAt ?? 'なし'}）: 出ている ${count('shown')}（うち切り替え待ち ${waiting}）・継続品で外した ${count('continuing')}・期間限定に移った ${count('arrived')}・期間外 ${count('out_of_period')}`);
   }
   lines.push('');
 }

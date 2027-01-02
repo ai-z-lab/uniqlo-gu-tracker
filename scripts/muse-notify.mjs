@@ -3,9 +3,10 @@
 // 人に言われなくてもMuseが確認できるようにする（2026-12-29、12/28の臨時の期間限定がMuseに伝わらなかった件）。
 // 書き込み・pushに失敗しても巡回は成功扱い（警告だけ出す）。
 import { execFileSync } from 'node:child_process';
-import { readFileSync, appendFileSync } from 'node:fs';
+import { readFileSync, appendFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { forecastArrivalGaps, arrivalHeading, buildArrivalNotice } from './forecast-arrival.mjs';
 
 const BRAND_LABEL = { uniqlo: 'UNIQLO', gu: 'GU' };
 const WEEKDAY = ['日', '月', '火', '水', '木', '金', '土'];
@@ -61,6 +62,33 @@ export function buildNotice(date, brand, { limited = [], markdown = [] }) {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
+async function arrivalEntries(supabase, { date, since, current }) {
+  const out = [];
+  for (const brand of ['uniqlo', 'gu']) {
+    if (current.includes(arrivalHeading(date, brand))) continue;
+    const inboxPath = path.join(repoRoot, 'muse-inbox', `${brand}.json`);
+    if (!existsSync(inboxPath)) continue;
+    const inbox = JSON.parse(readFileSync(inboxPath, 'utf8'));
+    const { data: rows, error } = await supabase.from('price_events')
+      .select('brand, product_id, event_type, product_name, gender, price, limited_price_end_date, scraped_at')
+      .eq('brand', brand).gte('scraped_at', since.toISOString()).lt('scraped_at', new Date(since.getTime() + 24 * 3600_000).toISOString())
+      .limit(20000);
+    if (error) throw error;
+    if (!rows?.length) continue;
+    const { data: lineRows } = await supabase.from('product_lines').select('product_id, line_label').eq('brand', brand).limit(20000);
+    const lines = new Map();
+    for (const r of lineRows ?? []) lines.set(r.product_id, [...(lines.get(r.product_id) ?? []), r.line_label]);
+    const gaps = forecastArrivalGaps(brand, inbox, rows, { today: date, linesOf: (id) => lines.get(id) });
+    const lastCrawlAt = rows.reduce((m, r) => (r.scraped_at > m ? r.scraped_at : m), '');
+    const entry = buildArrivalNotice(date, brand, gaps, { lastCrawlAt: lastCrawlAt ? new Date(lastCrawlAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' }) : null });
+    if (entry) {
+      console.log(`::warning title=forecast-arrival::${brand} 期間限定予想のうち${gaps.length}品が期間限定に記録されていない`);
+      out.push(entry);
+    }
+  }
+  return out;
+}
+
 export async function notifyMuse(supabase, { now = new Date(), push = process.env.GITHUB_ACTIONS === 'true' } = {}) {
   if (!supabase) return;
   // 価格の入れ替えは日本時間の3時前後。それより前の巡回は前日の続きなので見ない。
@@ -96,6 +124,12 @@ export async function notifyMuse(supabase, { now = new Date(), push = process.en
       markdown: mine(todayMarkdown),
     });
     if (entry) entries.push(entry);
+  }
+  // 期間限定予想の取りこぼしの点検(Issue #175)。開始日を迎えたのに今日の巡回で期間限定に記録されていない予想の商品。
+  try {
+    entries.push(...(await arrivalEntries(supabase, { date, since, current })));
+  } catch (err) {
+    console.log(`::warning title=forecast-arrival::期間限定予想の点検に失敗: ${err?.message ?? err}`);
   }
   if (entries.length === 0) return;
   appendFileSync(notesPath, `\n---\n\n${entries.join('\n\n')}\n`);

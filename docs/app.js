@@ -4,7 +4,7 @@ import { markdownSiblingPrefix, limitedSiblingPrefix } from "./price-groups.mjs?
 import { previewComparisonOf, previewComparisonLines } from "./preview-compare.mjs?v=20261216a";
 import { referencePriceOf, referenceLabelOf, groupByBase, maxRecordedByBase } from "./original-price.mjs?v=20261222b";
 import { continuingCandidatesOf, continuingMatchOf } from "./forecast-continuing.mjs?v=20270102a";
-import { forecastItemStartOf, forecastItemVisible, forecastLaterStartOf } from "./forecast-start.mjs?v=20261229a";
+import { forecastItemStartOf, forecastItemVisible, forecastItemStarted, forecastLaterStartOf } from "./forecast-start.mjs?v=20270103a";
 import { fetchAllPages } from "./paged-fetch.mjs?v=20261229b";
 import { snapshotUsable, snapshotEvents, snapshotOlder } from "./snapshot.mjs?v=20261229c";
 import { previewCategoryFor, isGoodsName, FALLBACK_CATEGORY } from "./category-rules.mjs?v=20261230a";
@@ -215,6 +215,8 @@ let maxPriceByBase = new Map();
 let previewData = null;
 // データ全体で最新の巡回日(JST)。先行公開のカードで「いまの値下げ」と比べる基準(Issue #135)。
 let lastCrawlDayAll = null;
+// データ全体の最新の巡回時刻(scraped_at)。自動点検で、開始日の切り替え後に巡回したかを見る(Issue #175)。
+let lastCrawlAtAll = null;
 // 商品名に入っているコラボ先ブランド名(product_lines で拾えない商品の補助)。
 // 大文字小文字は区別しない。見つかったら、表示用のブランド名を返す。
 // 商品名にコラボ先のブランド名が入っているときの判定（product_lines に無い商品用）。
@@ -2362,7 +2364,10 @@ function exposePageCheck() {
         name: it.name,
         gender: it.gender ?? null,
         price: it.price,
-        status: !visible.has(it) ? "out_of_period" : forecastContinuingOf(brand, set, it) ? "continuing" : "shown",
+        status: visible.has(it)
+          ? forecastContinuingOf(brand, set, it) ? "continuing" : "shown"
+          : forecastItemVisible(it, { setStart: previewStartOf(set), setUntil: set.until, today: jstDayOf(new Date()) }) ? "arrived" : "out_of_period",
+        started: forecastItemStarted(it, { setStart: previewStartOf(set), today: jstDayOf(new Date()) }),
         category: previewCategoryOf(brand, it),
         fromTracker: trackerMatchesFor(brand, it).some((c) => c.category),
         goods: isGoodsName(it.name),
@@ -2371,6 +2376,7 @@ function exposePageCheck() {
       })),
       today: jstDayOf(new Date()),
       latestLimitedDay: latestLimitedDayByBrand.get(brand) ?? null,
+      lastCrawlAt: lastCrawlAtAll,
     };
   }
   window.__pageCheck = { appVersion: document.querySelector('script[src*="app.js"]')?.getAttribute("src") ?? null, brands };
@@ -2457,9 +2463,11 @@ function latestLimitedDaysOf(rows) {
   return map;
 }
 
-// 期間限定予想は、商品の開始日にそのブランドの期間限定の記録が入ったら、その商品を出さない(Issue #107)。
+// 期間限定予想は、商品の開始日を迎え、その商品の本物の期間限定が巡回で記録されたら出さない(Issue #107)。
 // 開始日からは本物の期間限定価格が一覧に出るので、予想と並ぶと二重表示になるため。
-// その巡回がまだ(失敗した日や、別ブランドだけ記録された日も含む)なら予想を出し続ける。
+// 記録されたかは商品ごとに、最新の巡回の期間限定と「同じ商品・同じ価格・同じ終了日」で突き合わせる(継続品と同じ見分け方)。
+// 以前はブランドの期間限定の記録がその日に1件でも入ったら消していたため、公式サイトの切り替え(2〜3時ごろ)より前の
+// 巡回(0時台)で、まだ移っていない1/3開始分まで消え、どこにも出なくなった(Issue #175)。
 // 開始日は商品ごとに見る(12/30号と1/1開始分が同じチラシに並ぶとき、12/30の巡回で1/1開始分まで消さない。Issue #160)。
 function forecastVisibleItemsOf(set) {
   const isForecast = previewNamesOf(set).tab === "期間限定予想";
@@ -2467,9 +2475,14 @@ function forecastVisibleItemsOf(set) {
     setStart: previewStartOf(set),
     setUntil: set.until,
     today: jstDayOf(new Date()),
-    latestLimitedDay: isForecast ? latestLimitedDayByBrand.get(set.brand) : null,
+    arrived: isForecast ? (it) => forecastArrivedOf(set.brand, set, it) : undefined,
   };
   return set.items.filter((it) => forecastItemVisible(it, opts));
+}
+
+// 開始日を迎えた予想の商品が、巡回で本物の期間限定として記録されたか(Issue #175)。
+function forecastArrivedOf(brand, set, it) {
+  return Boolean(continuingMatchOf(brand, it, set.until, continuingCandidates));
 }
 
 // いま期間限定中で、そのまま続く商品(継続品)の候補。期間限定予想から継続品を外すのに使う(Issue #155)。
@@ -2633,7 +2646,15 @@ function appendPreviewSection(container) {
     }
     // まとまりより後に始まる商品(12/30号のチラシの中の1/1開始分など)は、開始日の印を付ける(Issue #160)。
     const laterStart = fromFlyer ? forecastLaterStartOf(it, previewStartOf(set)) : null;
-    if (laterStart) {
+    // 開始日を迎えたのに、巡回でまだ本物の期間限定が記録されていない商品(公式サイトの切り替え前・巡回待ち)。
+    // 消さずに残し、切り替え待ちと分かる印を付ける(Issue #175)。
+    const waiting = previewNamesOf(set).tab === "期間限定予想" && forecastItemStarted(it, { setStart: previewStartOf(set), today: jstDayOf(new Date()) });
+    if (waiting) {
+      const t = document.createElement("span");
+      t.className = "fact fact-condition";
+      t.textContent = "公式サイトの切り替え待ち";
+      facts.appendChild(t);
+    } else if (laterStart) {
       const t = document.createElement("span");
       t.className = "fact fact-condition";
       t.textContent = `${Number(laterStart.slice(5, 7))}月${Number(laterStart.slice(8, 10))}日から`;
@@ -4018,6 +4039,7 @@ async function main() {
   continuingCandidates = continuingCandidatesOf(data.map(normalizeListingRow), { lastCrawlDay: lastCrawlDayOf(data), linesOf: (id) => productLines.get(id) });
   latestLimitedDayByBrand = latestLimitedDaysOf(data);
   lastCrawlDayAll = lastCrawlDayOf(data);
+  lastCrawlAtAll = data.reduce((m, r) => { const t = Date.parse(r.scraped_at); return Number.isFinite(t) && (m === null || t > Date.parse(m)) ? new Date(t).toISOString() : m; }, null);
   updateTabs();
   renderContent();
   perfMark("render");

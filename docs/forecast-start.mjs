@@ -24,16 +24,22 @@ export function forecastItemStartOf(item, setStart) {
 }
 
 // いま出すか。終了日(商品の until、無ければまとまりの until)を過ぎたら出さない。
-// latestLimitedDay(そのブランドの期間限定の記録が最後に入った日)が商品の開始日以降なら、本物の期間限定が一覧に出ているので出さない。
-// latestLimitedDay を渡さない(先行公開など予想でないまとまり)ときは、終了日だけで決める。
-export function forecastItemVisible(item, { setStart, setUntil, today, latestLimitedDay } = {}) {
+// arrived(商品→真偽)を渡したときは、開始日を迎えていて、その商品の本物の期間限定が巡回で記録済み(arrived が真)なら出さない。
+// 以前は「そのブランドの期間限定の記録がその日に1件でも入ったら」で消していたが、公式サイトの価格の切り替え
+// (日本時間2〜3時ごろ)より前の巡回でも、続いている別の期間限定の記録が入るため、まだ移っていない予想まで消えていた(Issue #175)。
+// 商品ごとに本物が記録されたかで見るので、切り替え前の巡回や巡回の失敗・遅れでは消えない。
+// arrived を渡さない(先行公開など予想でないまとまり)ときは、終了日だけで決める。
+export function forecastItemVisible(item, { setStart, setUntil, today, arrived } = {}) {
   const until = item?.until || setUntil;
   if (until && today && today > until) return false;
-  if (latestLimitedDay) {
-    const start = forecastItemStartOf(item, setStart);
-    if (start && latestLimitedDay >= start) return false;
-  }
+  if (typeof arrived === "function" && forecastItemStarted(item, { setStart, today }) && arrived(item)) return false;
   return true;
+}
+
+// 開始日を迎えたか(今日が商品の開始日以降か)。開始日を迎えてもまだ出ている予想は「公式サイトの切り替え待ち」。
+export function forecastItemStarted(item, { setStart, today } = {}) {
+  const start = forecastItemStartOf(item, setStart);
+  return Boolean(start && today && today >= start);
 }
 
 // まとまりの開始日より後に始まる商品なら、その開始日(カードに「1月1日から」と出す)。同じ日や不明なら null。
