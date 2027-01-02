@@ -1,5 +1,5 @@
 {
-  "checked": "2027-01-01",
+  "checked": "2027-01-02",
   "items": [
     {
       "brand": "gu",
@@ -13,90 +13,6 @@
       "url": "https://www.gu-global.com/jp/ja/feature/contents/special-week/women",
       "source": "GU年末祭・新年祭特集ページ／GUプレスリリース（PR TIMES 2026-12-14）",
       "note": "アプリ会員限定価格。UNIQLO・GU・PLST合同。オンライン開始時刻の記載なし"
-    },
-    {
-      "brand": "uniqlo",
-      "kind": "collab",
-      "line": "サンリオキャラクターズ",
-      "name": "サンリオキャラクターズ パジャマ（ベビー）",
-      "productId": "E490410-000",
-      "start": "2027-01-01",
-      "onlineStart": "08:15",
-      "end": "",
-      "price": 2490,
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B5%E3%83%B3%E3%83%AA%E3%82%AA%E3%82%AD%E3%83%A3%E3%83%A9%E3%82%AF%E3%82%BF%E3%83%BC%E3%82%BA%20%E3%83%91%E3%82%B8%E3%83%A3%E3%83%9E%20%E3%83%99%E3%83%93%E3%83%BC&queryRelaxationFlag=true",
-      "source": "UNIQLO公式 商品ページ／年末祭・新年祭発表",
-      "note": "年末祭・新年祭発表では2027年1月1日登場・BABY 80〜120cm・全3柄。年末年始スペシャルサイト表示「オンラインストアは1月1日(金)午前8:15より販売開始」。商品ページ表示は「1月上旬販売予定」（日付表示に食い違いあり）"
-    },
-    {
-      "brand": "uniqlo",
-      "kind": "collab",
-      "line": "サンリオキャラクターズ",
-      "name": "サンリオキャラクターズ パジャマ（ベビー）",
-      "productId": "E490411-000",
-      "start": "2027-01-01",
-      "onlineStart": "08:15",
-      "end": "",
-      "price": 2490,
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B5%E3%83%B3%E3%83%AA%E3%82%AA%E3%82%AD%E3%83%A3%E3%83%A9%E3%82%AF%E3%82%BF%E3%83%BC%E3%82%BA%20%E3%83%91%E3%82%B8%E3%83%A3%E3%83%9E%20%E3%83%99%E3%83%93%E3%83%BC&queryRelaxationFlag=true",
-      "source": "UNIQLO公式 商品ページ／年末祭・新年祭発表",
-      "note": "年末祭・新年祭発表では2027年1月1日登場・BABY 80〜120cm・全3柄。年末年始スペシャルサイト表示「オンラインストアは1月1日(金)午前8:15より販売開始」。商品ページ表示は「1月上旬販売予定」（日付表示に食い違いあり）"
-    },
-    {
-      "brand": "uniqlo",
-      "kind": "collab",
-      "line": "サンリオキャラクターズ",
-      "name": "サンリオキャラクターズ パジャマ（ベビー）",
-      "productId": "E490412-000",
-      "start": "2027-01-01",
-      "onlineStart": "08:15",
-      "end": "",
-      "price": 2490,
-      "url": "https://www.uniqlo.com/jp/ja/search?q=%E3%82%B5%E3%83%B3%E3%83%AA%E3%82%AA%E3%82%AD%E3%83%A3%E3%83%A9%E3%82%AF%E3%82%BF%E3%83%BC%E3%82%BA%20%E3%83%91%E3%82%B8%E3%83%A3%E3%83%9E%20%E3%83%99%E3%83%93%E3%83%BC&queryRelaxationFlag=true",
-      "source": "UNIQLO公式 商品ページ／年末祭・新年祭発表",
-      "note": "年末祭・新年祭発表では2027年1月1日登場・BABY 80〜120cm・全3柄。年末年始スペシャルサイト表示「オンラインストアは1月1日(金)午前8:15より販売開始」。商品ページ表示は「1月上旬販売予定」（日付表示に食い違いあり）"
-    },
-    {
-      "brand": "uniqlo",
-      "kind": "collab",
-      "line": "サンリオキャラクターズ",
-      "name": "サンリオキャラクターズ UTコレクション（BABY）",
-      "productId": "",
-      "start": "2027-01-01",
-      "onlineStart": "",
-      "end": "",
-      "price": 0,
-      "url": "https://www.uniqlo.com/jp/ja/special-feature/ut/lineup",
-      "source": "UNIQLO公式 UTコレクション LINEUP",
-      "note": "近日販売予定欄の表示「1月1日(金)販売予定」、対象BABY。具体的なオンライン開始時刻・価格は同欄に記載なし"
-    },
-    {
-      "brand": "uniqlo",
-      "kind": "collab",
-      "line": "Uniqlo and Theory",
-      "name": "ダウンコート（ウィメンズ）",
-      "productId": "E494624-000",
-      "start": "2027-01-01",
-      "onlineStart": "08:15",
-      "end": "",
-      "price": 19900,
-      "url": "https://www.uniqlo.com/jp/ja/spl/special-contents/uniqlo-and-theory",
-      "source": "UNIQLO公式 Uniqlo and Theory特集ページ",
-      "note": "公式特集ページ表示「2027年1月1日(金)販売開始」「オンラインストアでは、午前8:15より販売を開始します」。09BLACK・69NAVY全2色、XS〜3XL（XS・XXL・3XLはオンライン限定）"
-    },
-    {
-      "brand": "uniqlo",
-      "kind": "collab",
-      "line": "Uniqlo and Theory",
-      "name": "フーデッドダウンジャケット（メンズ）",
-      "productId": "E494741-000",
-      "start": "2027-01-01",
-      "onlineStart": "08:15",
-      "end": "",
-      "price": 16900,
-      "url": "https://www.uniqlo.com/jp/ja/spl/special-contents/uniqlo-and-theory",
-      "source": "UNIQLO公式 Uniqlo and Theory特集ページ",
-      "note": "公式特集ページ表示「2027年1月1日(金)販売開始」「オンラインストアでは、午前8:15より販売を開始します」。05GRAY・09BLACK全2色、XS〜4XL（XS・XXL・3XL・4XLはオンライン限定）"
     },
     {
       "brand": "uniqlo",
