@@ -36,6 +36,7 @@ import { attributesFromDetail, detailRefOf } from './product-attributes.mjs';
 import { productFlagRows, STORE_FLAGS } from './product-flags.mjs';
 import { buildMuseExport, EXPORT_BUCKET } from './muse-export.mjs';
 import { notifyMuse } from './muse-notify.mjs';
+import { hasPromoPrice, isUndiscountedOnPage } from './listing-staleness.mjs';
 import { computeScope, hasPartialScopeFlag } from './product-scope.mjs';
 import { categorizeProduct } from './categorize.mjs';
 import { baseProductId, familyOfEventType, isFirstSeenForProduct } from '../docs/price-groups.mjs';
@@ -1325,6 +1326,9 @@ async function extractViaApi(source, item, log = () => {}) {
     listPrice: priced.listPrice,
     priceType,
     priceFlagName: flag?.name ?? null,
+    // 商品ページに値引きの印・promo 価格があるか(一覧が古いだけの商品を見分ける。listing-staleness.mjs)。
+    priceFlagCode: flag?.code ?? null,
+    hasPromo: hasPromoPrice(body),
     stockStatus: priced.stockStatus,
     inStockSizeCount: priced.inStockSizeCount,
     // 終了日は price_type とは独立に残す。会員価格が期間限定より安くて
@@ -1408,7 +1412,9 @@ async function revisitKnownProducts(productRunState) {
     const source = { brand: latest.brand, api: { flagCodes: [] } };
     const extracted = await extractViaApi(source, { productId: m[1], priceGroup: m[2] ?? '00', name: latest.product_name });
     if (!extracted || extracted.price == null) return null;
-    const discounted = extracted.listPrice != null && extracted.price < extracted.listPrice;
+    // 商品ページに値引きの印か promo 価格があるなら、まだ値引き中(期間限定が終わって値下げ価格に戻っただけ)。値上げではない。
+    const discounted =
+      (extracted.listPrice != null && extracted.price < extracted.listPrice) || !!extracted.priceFlagCode || extracted.hasPromo === true;
     // 本当の定価(trustedList)より高く、これまで記録したどの価格よりも高いときだけ値上げ。
     if (discounted || extracted.price <= trustedList || extracted.price <= maxPrice) return null;
     const row = {
@@ -2051,6 +2057,7 @@ async function processSource(source, productRunState) {
   let priceChanged = 0;
   let failed = 0;
   let skipped = 0;
+  let notDiscounted = 0;
   const byEventType = { first_markdown: 0, first_limited: 0, markdown: 0, limited: 0, price_up: 0 };
 
   // 取得は並行、記録は直列。同じ商品が複数ソースに出たときの重複判定と、
@@ -2070,6 +2077,12 @@ async function processSource(source, productRunState) {
       if (!outcome.value) {
         failed++;
         console.error(`[${source.id}] failed for ${label}: no usable price in the l2s response`);
+        continue;
+      }
+      // 一覧には値下げ・期間限定で出ているが、商品ページはもう定価(一覧の切り替えが遅れている)。記録しない。
+      if (isUndiscountedOnPage(outcome.value)) {
+        notDiscounted++;
+        console.log(`[${source.id}] [${label}] 一覧には出ているが商品ページは定価 ¥${outcome.value.price}(値引きの印なし) — 記録しない`);
         continue;
       }
       try {
@@ -2101,7 +2114,7 @@ async function processSource(source, productRunState) {
     `[${source.id}] recorded ${recorded}/${items.length} ` +
       `(first_markdown=${byEventType.first_markdown}, first_limited=${byEventType.first_limited}, ` +
       `markdown=${byEventType.markdown}, limited=${byEventType.limited}, price_up=${byEventType.price_up}), ` +
-      `${priceChanged} price change(s), ${skipped} skipped (equal-or-higher price than an earlier occurrence this run), ${failed} failed`
+      `${priceChanged} price change(s), ${skipped} skipped (equal-or-higher price than an earlier occurrence this run), ${failed} failed` + (notDiscounted ? `, ${notDiscounted} not discounted on the product page (listing lag)` : "")
   );
 
   return { discovered: items.length, recorded, priceChanged, skipped, failed };

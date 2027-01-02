@@ -7,6 +7,7 @@ import { readFileSync, appendFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { forecastArrivalGaps, arrivalHeading, buildArrivalNotice } from './forecast-arrival.mjs';
+import { limitedRowsWithoutFlag, staleLimitedHeading, buildStaleLimitedNotice } from './listing-staleness.mjs';
 
 const BRAND_LABEL = { uniqlo: 'UNIQLO', gu: 'GU' };
 const WEEKDAY = ['日', '月', '火', '水', '木', '金', '土'];
@@ -77,6 +78,19 @@ export async function readAllRows(build, pageSize = 1000) {
 async function arrivalEntries(supabase, { date, since, current }) {
   const out = [];
   for (const brand of ['uniqlo', 'gu']) {
+    // 期間限定に定価が入った疑いの行(一覧の切り替えの遅れ。listing-staleness.mjs)。
+    if (!current.includes(staleLimitedHeading(date, brand))) {
+      const todayRows = await readAllRows((a, b) => supabase.from('price_events')
+        .select('product_id, product_name, event_type, price, price_type, limited_price_end_date')
+        .eq('brand', brand).in('event_type', ['limited', 'first_limited']).is('limited_price_end_date', null)
+        .gte('scraped_at', since.toISOString()).lt('scraped_at', new Date(since.getTime() + 24 * 3600_000).toISOString())
+        .order('id', { ascending: true }).range(a, b));
+      const stale = buildStaleLimitedNotice(date, brand, limitedRowsWithoutFlag(todayRows));
+      if (stale) {
+        console.log(`::warning title=stale-limited::${brand} 期間限定に定価の疑いがある行あり`);
+        out.push(stale);
+      }
+    }
     if (current.includes(arrivalHeading(date, brand))) continue;
     const inboxPath = path.join(repoRoot, 'muse-inbox', `${brand}.json`);
     if (!existsSync(inboxPath)) continue;
